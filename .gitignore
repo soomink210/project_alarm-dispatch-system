@@ -1,0 +1,11 @@
+# 개인 작업 설정
+CLAUDE.md
+.idea/
+
+# 설치·빌드 결과
+node_modules/
+dist/
+coverage/
+
+# 비밀 값 (.env.example만 커밋)
+.env
