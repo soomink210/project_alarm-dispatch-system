@@ -32,7 +32,6 @@ export class Dispatcher
     this.logger.log('워커 시작');
 
     while (!signal.aborted) {
-      // 종료 요청이 오면 남은 대기 시간을 기다리지 않음
       await sleep(IDLE_MS, undefined, { signal }).catch(() => undefined);
     }
   }
