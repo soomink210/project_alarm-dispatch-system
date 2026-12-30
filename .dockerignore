@@ -5,3 +5,4 @@
 !tsconfig.build.json
 !nest-cli.json
 !src
+!test

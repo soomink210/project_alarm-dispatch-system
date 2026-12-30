@@ -55,5 +55,15 @@ services:
       mock:
         condition: service_healthy
 
+  test:
+    <<: *app
+    build:
+      context: .
+      target: test
+    profiles: ['test']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
