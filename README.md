@@ -1,5 +1,26 @@
 # 알림 발송 시스템
 
+## 실행 방법
+
+Docker만 있으면 실행 가능
+
+```bash
+docker compose up
+```
+
+- API 주소: `http://localhost:3000`
+- 3000번 포트를 이미 쓰고 있다면 `.env` 파일에 `API_PORT=3001` 추가
+- 워커 여러 대 실행: `docker compose up --scale worker=3`
+- 종료: `docker compose down`, 데이터까지 삭제하려면 `docker compose down -v`
+
+### 테스트
+
+```bash
+docker compose run --rm test
+```
+
+실제 PostgreSQL을 사용하며, 테스트용 DB를 따로 만들어 실행 중인 데이터에 영향을 주지 않음
+
 ## 기술 선택 이유
 
 ### NestJS 11
