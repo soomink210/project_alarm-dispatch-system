@@ -1,0 +1,31 @@
+// NestJS 밖에서 단독으로 쓸 때도 @Type이 동작하도록 불러옴
+import 'reflect-metadata';
+import { plainToInstance, Type } from 'class-transformer';
+import { IsInt, Matches, Max, Min, validateSync } from 'class-validator';
+
+export class Env {
+  // 환경변수는 항상 문자열이기에 숫자로 변경 후 검증
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  PORT: number = 3000;
+
+  @Matches(/^postgres(ql)?:\/\/.+/, {
+    message: 'DATABASE_URL은 postgresql:// 로 시작해야 합니다.',
+  })
+  DATABASE_URL!: string;
+}
+
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const env = plainToInstance(Env, raw);
+  const errors = validateSync(env);
+
+  if (errors.length > 0) {
+    // DB 비밀번호가 로그에 남지 않도록 입력값은 출력하지 않음
+    const reasons = errors.flatMap((e) => Object.values(e.constraints ?? {}));
+    throw new Error(`환경변수를 확인하세요.\n- ${reasons.join('\n- ')}`);
+  }
+
+  return env;
+}
