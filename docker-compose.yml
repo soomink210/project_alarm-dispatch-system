@@ -1,3 +1,8 @@
+x-app: &app
+  build: .
+  environment:
+    DATABASE_URL: postgresql://alarm:alarm@postgres:5432/alarm
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -14,6 +19,41 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  mock:
+    image: ghcr.io/us-all/backend-assignment-api:1.2
+
+  migrate:
+    <<: *app
+    command: ['npm', 'run', 'migration:run']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - '127.0.0.1:${API_PORT:-3000}:3000'
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/health']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker']
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mock:
+        condition: service_healthy
 
 volumes:
   postgres-data:
