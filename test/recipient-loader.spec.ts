@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
 import { AlarmRecipient } from '../src/alarms/entities/alarm-recipient.entity';
@@ -13,6 +14,7 @@ describe('RecipientLoader', () => {
   let db: DataSource;
 
   beforeAll(async () => {
+    Logger.overrideLogger(false);
     db = await createTestDatabase('alarm_test_loader');
   });
 
@@ -120,7 +122,7 @@ describe('RecipientLoader', () => {
       const worker = newWorker();
       const claimed = await worker.claim();
       if (!claimed) throw new Error('가져간 알림이 없음');
-      await worker.load(claimed);
+      await worker.load(claimed, new AbortController().signal);
     };
 
     const findAlarm = () => db.getRepository(Alarm).findOneByOrFail({});
@@ -242,6 +244,83 @@ describe('RecipientLoader', () => {
 
       expect(await savedIds()).toEqual(['u_1', 'u_2', 'u_3']);
       expect(await findAlarm()).toMatchObject({ totalCount: 3 });
+    });
+
+    it('종료 요청을 받으면 저장 중인 페이지까지만 저장하고 바로 넘긴다', async () => {
+      const { id } = await saveAlarm();
+      const shutdown = new AbortController();
+      findUsers.mockImplementation((cursor) => {
+        shutdown.abort();
+        return Promise.resolve(PAGES[cursor ?? '처음']);
+      });
+
+      await newWorker().prepareNext(shutdown.signal);
+
+      expect(await savedIds()).toEqual(['u_1', 'u_2']);
+      await expect(newWorker().claim()).resolves.toEqual({
+        id,
+        userCursor: '둘째',
+      });
+    });
+  });
+
+  describe('실패 후 재시도', () => {
+    const { signal } = new AbortController();
+
+    const secondsUntilRetry = async () => {
+      const [{ seconds }] = await db.query<[{ seconds: number }]>(
+        'SELECT round(extract(epoch FROM locked_until - now()))::int AS seconds FROM alarms',
+      );
+      await db.query(
+        `UPDATE alarms SET locked_until = now() - interval '1 second'`,
+      );
+      return seconds;
+    };
+
+    it('간격을 늘려 다시 시도하고, 성공하면 처음 간격으로 돌아간다', async () => {
+      await saveAlarm();
+      const worker = newWorker();
+      findUsers.mockReset().mockRejectedValue(new Error('HTTP 503'));
+
+      const delays: number[] = [];
+      for (let i = 0; i < 8; i++) {
+        await worker.prepareNext(signal);
+        delays.push(await secondsUntilRetry());
+      }
+      expect(delays).toEqual([1, 2, 4, 8, 16, 32, 60, 60]);
+
+      findUsers.mockResolvedValueOnce({ userIds: ['u_1'], nextCursor: null });
+      await worker.prepareNext(signal);
+      await db.query(`UPDATE alarms SET status = 'PREPARING'`);
+      await worker.prepareNext(signal);
+      expect(await secondsUntilRetry()).toBe(1);
+    });
+
+    it('재시도 시각이 되기 전에는 다른 워커도 가져가지 않는다', async () => {
+      await saveAlarm();
+      findUsers.mockReset().mockRejectedValue(new Error('HTTP 503'));
+
+      await newWorker().prepareNext(signal);
+
+      await expect(newWorker().prepareNext(signal)).resolves.toBe(false);
+      expect(findUsers).toHaveBeenCalledTimes(1);
+    });
+
+    it('연결 실패의 실제 원인을 경고 로그에 남긴다', async () => {
+      const { id } = await saveAlarm();
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      findUsers
+        .mockReset()
+        .mockRejectedValue(
+          new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }),
+        );
+
+      await newWorker().prepareNext(signal);
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(id));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('fetch failed (ECONNREFUSED)'),
+      );
     });
   });
 });
