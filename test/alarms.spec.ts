@@ -8,6 +8,7 @@ import { AlarmRecipient } from '../src/alarms/alarm-recipient.entity';
 import type { AlarmStatus } from '../src/alarms/alarm-status';
 import { Alarm } from '../src/alarms/alarm.entity';
 import { ApiModule } from '../src/api.module';
+import { setupSwagger } from '../src/common/swagger';
 import { createTestDatabase } from './test-database';
 
 describe('알림 API', () => {
@@ -21,6 +22,7 @@ describe('알림 API', () => {
       .useValue(db)
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
+    setupSwagger(app);
     await app.init();
   });
 
@@ -35,6 +37,15 @@ describe('알림 API', () => {
 
   const bulk = { type: 'BULK', title: '제목', body: '내용' };
   const urgent = { ...bulk, type: 'URGENT', recipientIds: ['u_000001'] };
+
+  it('API 문서는 OpenAPI 3.0 형식이다', async () => {
+    const response = await get('/docs-json').expect(200);
+
+    expect(response.body).toMatchObject({
+      openapi: '3.0.0',
+      paths: { '/alarms': {}, '/alarms/{id}': {} },
+    });
+  });
 
   describe('POST /alarms', () => {
     it('대량 알림은 수신자 없이 DRAFT로 저장한다', async () => {

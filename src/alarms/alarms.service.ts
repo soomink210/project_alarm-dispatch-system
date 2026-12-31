@@ -3,6 +3,12 @@ import { DataSource } from 'typeorm';
 import { ApiException } from '../common/api-exception';
 import { AlarmRecipient } from './alarm-recipient.entity';
 import { Alarm } from './alarm.entity';
+import type {
+  AlarmDetail,
+  AlarmPage,
+  AlarmSummary,
+  CreatedAlarm,
+} from './alarm-response';
 import type { CreateAlarmDto } from './create-alarm.dto';
 import type { FindAlarmsDto } from './find-alarms.dto';
 
@@ -10,7 +16,12 @@ import type { FindAlarmsDto } from './find-alarms.dto';
 export class AlarmsService {
   constructor(private readonly db: DataSource) {}
 
-  async create({ type, title, body, recipientIds }: CreateAlarmDto) {
+  async create({
+    type,
+    title,
+    body,
+    recipientIds,
+  }: CreateAlarmDto): Promise<CreatedAlarm> {
     // 일부에게만 보내려던 요청이 전체 발송으로 처리되지 않도록 거부
     if (type === 'BULK' && recipientIds !== undefined) {
       throw new ApiException('VALIDATION_FAILED', [
@@ -59,7 +70,7 @@ export class AlarmsService {
     };
   }
 
-  async findAll({ status, cursor, limit }: FindAlarmsDto) {
+  async findAll({ status, cursor, limit }: FindAlarmsDto): Promise<AlarmPage> {
     const query = this.db
       .getRepository(Alarm)
       .createQueryBuilder('alarm')
@@ -84,7 +95,7 @@ export class AlarmsService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string): Promise<AlarmDetail> {
     const alarm = await this.db.getRepository(Alarm).findOneBy({ id });
     if (!alarm) throw new ApiException('ALARM_NOT_FOUND');
 
@@ -92,7 +103,7 @@ export class AlarmsService {
   }
 }
 
-function summaryOf(alarm: Alarm) {
+function summaryOf(alarm: Alarm): AlarmSummary {
   return {
     id: alarm.id,
     type: alarm.type,

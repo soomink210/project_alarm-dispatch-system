@@ -1,23 +1,29 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { ApiCreateAlarm, ApiFindAlarm, ApiFindAlarms } from './alarms.docs';
 import { AlarmsService } from './alarms.service';
 import { CreateAlarmDto } from './create-alarm.dto';
 import { AlarmIdDto, FindAlarmsDto } from './find-alarms.dto';
 
+@ApiTags('알림')
 @Controller('alarms')
 export class AlarmsController {
   constructor(private readonly alarms: AlarmsService) {}
 
   @Post()
+  @ApiCreateAlarm()
   create(@Body() dto: CreateAlarmDto) {
     return this.alarms.create(dto);
   }
 
   @Get()
+  @ApiFindAlarms()
   findAll(@Query() dto: FindAlarmsDto) {
     return this.alarms.findAll(dto);
   }
 
   @Get(':id')
+  @ApiFindAlarm()
   findOne(@Param() { id }: AlarmIdDto) {
     return this.alarms.findOne(id);
   }
