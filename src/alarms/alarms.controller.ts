@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ApiCreateAlarm, ApiFindAlarm, ApiFindAlarms } from './alarms.docs';
 import { AlarmsService } from './alarms.service';
@@ -26,5 +35,11 @@ export class AlarmsController {
   @ApiFindAlarm()
   findOne(@Param() { id }: AlarmIdDto) {
     return this.alarms.findOne(id);
+  }
+
+  @Post(':id/start')
+  @HttpCode(HttpStatus.ACCEPTED)
+  start(@Param() { id }: AlarmIdDto) {
+    return this.alarms.start(id);
   }
 }

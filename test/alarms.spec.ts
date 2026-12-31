@@ -1,29 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { DataSource } from 'typeorm';
+import type { DataSource } from 'typeorm';
 import { AlarmRecipient } from '../src/alarms/alarm-recipient.entity';
 import type { AlarmStatus } from '../src/alarms/alarm-status';
 import { Alarm } from '../src/alarms/alarm.entity';
-import { ApiModule } from '../src/api.module';
-import { setupSwagger } from '../src/common/swagger';
-import { createTestDatabase } from './test-database';
+import { createTestApp } from './test-app';
 
 describe('알림 API', () => {
   let app: INestApplication<App>;
   let db: DataSource;
 
   beforeAll(async () => {
-    db = await createTestDatabase('alarm_test_alarms');
-    const moduleRef = await Test.createTestingModule({ imports: [ApiModule] })
-      .overrideProvider(DataSource)
-      .useValue(db)
-      .compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    setupSwagger(app);
-    await app.init();
+    ({ app, db } = await createTestApp('alarm_test_alarms'));
   });
 
   afterAll(() => app.close());
