@@ -15,6 +15,11 @@ export class Env {
     message: 'DATABASE_URL은 postgresql:// 로 시작해야 합니다.',
   })
   DATABASE_URL!: string;
+
+  @Matches(/^https?:\/\/.+/, {
+    message: 'MESSAGING_API_URL은 http:// 또는 https:// 로 시작해야 합니다.',
+  })
+  MESSAGING_API_URL!: string;
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {
