@@ -20,7 +20,7 @@ export type AlarmStatus = (typeof ALARM_STATUSES)[number];
 
 export const ALARM_STATUS_DESCRIPTION = `
 - DRAFT: 발송 전
-- PREPARING: 수신자 준비 중
+- PREPARING: 전체 사용자를 수신자로 저장 중 (대량 알림만)
 - SENDING: 발송 중
 - COMPLETED: 발송 완료, 일부 실패 포함
 - CANCELING: 취소 처리 중

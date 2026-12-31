@@ -1,8 +1,18 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiBody, ApiOperation } from '@nestjs/swagger';
 import { ApiError, ApiSuccess } from '../common/swagger';
-import { AlarmDetail, AlarmPage, CreatedAlarm } from './alarm-response';
+import {
+  AlarmDetail,
+  AlarmPage,
+  ChangedAlarm,
+  CreatedAlarm,
+} from './alarm-response';
 import { CreateAlarmDto } from './create-alarm.dto';
+
+const ApiInvalidId = () =>
+  ApiError('VALIDATION_FAILED', [
+    { field: 'id', reason: '알림 ID 형식이 올바르지 않습니다.' },
+  ]);
 
 export const ApiCreateAlarm = () =>
   applyDecorators(
@@ -69,8 +79,41 @@ export const ApiFindAlarm = () =>
 `,
     }),
     ApiSuccess(200, AlarmDetail),
-    ApiError('VALIDATION_FAILED', [
-      { field: 'id', reason: '알림 ID 형식이 올바르지 않습니다.' },
-    ]),
+    ApiInvalidId(),
     ApiError('ALARM_NOT_FOUND'),
+  );
+
+export const ApiStartAlarm = () =>
+  applyDecorators(
+    ApiOperation({
+      summary: '발송 시작',
+      description: `
+- 발송 전(DRAFT) 알림만 가능
+- 대량 알림: PREPARING으로 변경, 전체 사용자를 수신자로 저장한 뒤 발송
+- 긴급 알림: SENDING으로 변경, 생성할 때 저장한 수신자에게 바로 발송
+- 요청만 접수, 진행 상황은 단건 조회로 확인
+- 응답을 받지 못해 다시 요청하면 409, details의 status로 시작 여부 확인
+`,
+    }),
+    ApiSuccess(202, ChangedAlarm),
+    ApiInvalidId(),
+    ApiError('ALARM_NOT_FOUND'),
+    ApiError('ALARM_NOT_STARTABLE', { status: 'SENDING' }),
+  );
+
+export const ApiCancelAlarm = () =>
+  applyDecorators(
+    ApiOperation({
+      summary: '발송 취소',
+      description: `
+- 발송 전: 바로 CANCELED로 변경
+- 준비 중, 발송 중: CANCELING으로 변경, 보낸 요청의 결과를 확인한 뒤 CANCELED로 변경
+- 이미 발송된 메시지는 취소되지 않음
+- 취소한 알림은 다시 시작할 수 없음
+`,
+    }),
+    ApiSuccess(202, ChangedAlarm),
+    ApiInvalidId(),
+    ApiError('ALARM_NOT_FOUND'),
+    ApiError('ALARM_NOT_CANCELABLE', { status: 'COMPLETED' }),
   );
