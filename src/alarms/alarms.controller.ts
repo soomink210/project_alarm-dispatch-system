@@ -1,6 +1,21 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { ApiCreateAlarm, ApiFindAlarm, ApiFindAlarms } from './alarms.docs';
+import {
+  ApiCancelAlarm,
+  ApiCreateAlarm,
+  ApiFindAlarm,
+  ApiFindAlarms,
+  ApiStartAlarm,
+} from './alarms.docs';
 import { AlarmsService } from './alarms.service';
 import { CreateAlarmDto } from './create-alarm.dto';
 import { AlarmIdDto, FindAlarmsDto } from './find-alarms.dto';
@@ -26,5 +41,19 @@ export class AlarmsController {
   @ApiFindAlarm()
   findOne(@Param() { id }: AlarmIdDto) {
     return this.alarms.findOne(id);
+  }
+
+  @Post(':id/start')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiStartAlarm()
+  start(@Param() { id }: AlarmIdDto) {
+    return this.alarms.start(id);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiCancelAlarm()
+  cancel(@Param() { id }: AlarmIdDto) {
+    return this.alarms.cancel(id);
   }
 }

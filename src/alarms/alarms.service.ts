@@ -1,14 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
+import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { ApiException } from '../common/api-exception';
+import type { ErrorCode } from '../common/error-codes';
 import { AlarmRecipient } from './alarm-recipient.entity';
 import { Alarm } from './alarm.entity';
 import type {
   AlarmDetail,
   AlarmPage,
   AlarmSummary,
+  ChangedAlarm,
   CreatedAlarm,
 } from './alarm-response';
+import type { AlarmStatus } from './alarm-status';
 import type { CreateAlarmDto } from './create-alarm.dto';
 import type { FindAlarmsDto } from './find-alarms.dto';
 
@@ -101,6 +105,63 @@ export class AlarmsService {
 
     return { ...summaryOf(alarm), body: alarm.body };
   }
+
+  start(id: string): Promise<ChangedAlarm> {
+    return changeStatus(this.db.manager, id, ['DRAFT'], 'ALARM_NOT_STARTABLE', {
+      status: () => "CASE type WHEN 'BULK' THEN 'PREPARING' ELSE 'SENDING' END",
+      startedAt: () => 'now()',
+    });
+  }
+
+  cancel(id: string): Promise<ChangedAlarm> {
+    return this.db.transaction(async (manager) => {
+      const alarm = await changeStatus(
+        manager,
+        id,
+        ['DRAFT', 'PREPARING', 'SENDING'],
+        'ALARM_NOT_CANCELABLE',
+        {
+          status: () =>
+            "CASE status WHEN 'DRAFT' THEN 'CANCELED' ELSE 'CANCELING' END",
+          finishedAt: () => "CASE status WHEN 'DRAFT' THEN now() END",
+          canceledCount: () =>
+            "CASE status WHEN 'DRAFT' THEN total_count ELSE canceled_count END",
+        },
+      );
+      // 시작 전 알림은 워커가 처리하지 않으므로 수신자까지 여기서 취소
+      if (alarm.status === 'CANCELED') {
+        await manager.update(
+          AlarmRecipient,
+          { alarmId: id },
+          { status: 'CANCELED' },
+        );
+      }
+      return alarm;
+    });
+  }
+}
+
+async function changeStatus(
+  manager: EntityManager,
+  id: string,
+  from: AlarmStatus[],
+  errorCode: ErrorCode,
+  values: QueryDeepPartialEntity<Alarm>,
+): Promise<ChangedAlarm> {
+  // 조회 후 변경하면 그 사이 다른 요청이 끼어들 수 있어, 조건 확인과 변경을 한 번에 실행
+  const result = await manager
+    .createQueryBuilder()
+    .update(Alarm)
+    .set(values)
+    .where({ id, status: In(from) })
+    .returning(['id', 'status'])
+    .execute();
+  const [changed] = result.raw as ChangedAlarm[];
+  if (changed) return changed;
+
+  const alarm = await manager.findOneBy(Alarm, { id });
+  if (!alarm) throw new ApiException('ALARM_NOT_FOUND');
+  throw new ApiException(errorCode, { status: alarm.status });
 }
 
 function summaryOf(alarm: Alarm): AlarmSummary {

@@ -127,3 +127,14 @@ export class CreatedAlarm {
   })
   recipients!: SavedRecipients | null;
 }
+
+export class ChangedAlarm {
+  @ApiProperty({ format: 'uuid', description: '알림 ID' })
+  id!: string;
+
+  @ApiProperty({
+    enum: ALARM_STATUSES,
+    description: `변경된 상태\n${ALARM_STATUS_DESCRIPTION}`,
+  })
+  status!: AlarmStatus;
+}
