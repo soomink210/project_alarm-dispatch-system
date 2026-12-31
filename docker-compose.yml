@@ -6,6 +6,7 @@ x-app: &app
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: alarm
       POSTGRES_PASSWORD: alarm
@@ -22,6 +23,7 @@ services:
 
   mock:
     image: ghcr.io/us-all/backend-assignment-api:1.2
+    restart: unless-stopped
 
   migrate:
     <<: *app

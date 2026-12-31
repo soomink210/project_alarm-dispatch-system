@@ -9,6 +9,7 @@ docker compose up
 ```
 
 - API 주소: `http://localhost:3000`
+- API 문서: `http://localhost:3000/docs`
 - 3000번 포트를 이미 쓰고 있다면 `.env` 파일에 `API_PORT=3001` 추가
 - 워커 여러 대 실행: `docker compose up --scale worker=3`
 - 종료: `docker compose down`, 데이터까지 삭제하려면 `docker compose down -v`
