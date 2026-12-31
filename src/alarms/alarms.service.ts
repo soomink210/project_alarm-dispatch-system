@@ -4,6 +4,7 @@ import { ApiException } from '../common/api-exception';
 import { AlarmRecipient } from './alarm-recipient.entity';
 import { Alarm } from './alarm.entity';
 import type { CreateAlarmDto } from './create-alarm.dto';
+import type { FindAlarmsDto } from './find-alarms.dto';
 
 @Injectable()
 export class AlarmsService {
@@ -57,4 +58,55 @@ export class AlarmsService {
           : null,
     };
   }
+
+  async findAll({ status, cursor, limit }: FindAlarmsDto) {
+    const query = this.db
+      .getRepository(Alarm)
+      .createQueryBuilder('alarm')
+      .orderBy('alarm.createdAt', 'DESC')
+      .addOrderBy('alarm.id', 'DESC')
+      .limit(limit + 1);
+
+    if (status) query.andWhere('alarm.status = :status', { status });
+    if (cursor) {
+      // Date는 밀리초까지만 담아서, 커서에 시각을 넣으면 같은 밀리초의 알림이 누락됨
+      query.andWhere(
+        '(alarm.createdAt, alarm.id) < ((SELECT created_at FROM alarms WHERE id = :cursor), :cursor)',
+        { cursor },
+      );
+    }
+
+    const alarms = await query.getMany();
+    const page = alarms.slice(0, limit);
+    return {
+      alarms: page.map(summaryOf),
+      nextCursor: alarms.length > limit ? page[limit - 1].id : null,
+    };
+  }
+
+  async findOne(id: string) {
+    const alarm = await this.db.getRepository(Alarm).findOneBy({ id });
+    if (!alarm) throw new ApiException('ALARM_NOT_FOUND');
+
+    return { ...summaryOf(alarm), body: alarm.body };
+  }
+}
+
+function summaryOf(alarm: Alarm) {
+  return {
+    id: alarm.id,
+    type: alarm.type,
+    title: alarm.title,
+    status: alarm.status,
+    counts: {
+      total: alarm.totalCount,
+      sent: alarm.sentCount,
+      failed: alarm.failedCount,
+      canceled: alarm.canceledCount,
+      duplicated: alarm.duplicateCount,
+    },
+    createdAt: alarm.createdAt,
+    startedAt: alarm.startedAt,
+    finishedAt: alarm.finishedAt,
+  };
 }

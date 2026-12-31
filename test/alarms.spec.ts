@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AlarmRecipient } from '../src/alarms/alarm-recipient.entity';
+import type { AlarmStatus } from '../src/alarms/alarm-status';
 import { Alarm } from '../src/alarms/alarm.entity';
 import { ApiModule } from '../src/api.module';
 import { createTestDatabase } from './test-database';
@@ -28,6 +30,8 @@ describe('알림 API', () => {
 
   const create = (body: object) =>
     request(app.getHttpServer()).post('/alarms').send(body);
+
+  const get = (path: string) => request(app.getHttpServer()).get(path);
 
   const bulk = { type: 'BULK', title: '제목', body: '내용' };
   const urgent = { ...bulk, type: 'URGENT', recipientIds: ['u_000001'] };
@@ -159,6 +163,115 @@ describe('알림 API', () => {
         error: { code: 'VALIDATION_FAILED', details: [{ field, reason }] },
       });
       expect(await db.getRepository(Alarm).count()).toBe(0);
+    });
+  });
+
+  describe('GET /alarms/:id', () => {
+    it('상태와 발송 건수를 응답한다', async () => {
+      const { id } = await db.getRepository(Alarm).save({
+        ...bulk,
+        type: 'BULK',
+        status: 'SENDING',
+        totalCount: 10,
+        sentCount: 7,
+        failedCount: 1,
+      });
+
+      const response = await get('/alarms/' + id).expect(200);
+
+      expect(response.body).toMatchObject({
+        success: true,
+        data: {
+          id,
+          ...bulk,
+          status: 'SENDING',
+          counts: { total: 10, sent: 7, failed: 1, canceled: 0, duplicated: 0 },
+        },
+      });
+    });
+
+    it('없는 알림은 404로 응답한다', async () => {
+      const response = await get('/alarms/' + randomUUID()).expect(404);
+
+      expect(response.body).toMatchObject({
+        error: { code: 'ALARM_NOT_FOUND' },
+      });
+    });
+
+    it('형식이 잘못된 id는 400으로 응답한다', async () => {
+      const response = await get('/alarms/1').expect(400);
+
+      expect(response.body).toMatchObject({
+        error: { code: 'VALIDATION_FAILED', details: [{ field: 'id' }] },
+      });
+    });
+  });
+
+  describe('GET /alarms', () => {
+    type Page = {
+      alarms: { id: string; title: string }[];
+      nextCursor: string | null;
+    };
+    const list = async (query: object) => {
+      const response = await get('/alarms').query(query).expect(200);
+      return (response.body as { data: Page }).data;
+    };
+
+    it.each([
+      ['생성 시각이 모두 같을 때', 0],
+      ['같은 밀리초 안에서 생성됐을 때', 1],
+    ])('%s도 중복이나 누락 없이 이어서 조회한다', async (_, microseconds) => {
+      await db.query(
+        `INSERT INTO alarms (type, title, body, created_at)
+         SELECT 'BULK', n::text, '내용', timestamptz '2026-12-30' + n * $1 * interval '1 microsecond'
+         FROM generate_series(1, 5) n`,
+        [microseconds],
+      );
+
+      const first = await list({ limit: 2 });
+      await create(bulk).expect(201);
+      const second = await list({ limit: 2, cursor: first.nextCursor });
+      const third = await list({ limit: 2, cursor: second.nextCursor });
+
+      const titles = [first, second, third].flatMap((p) =>
+        p.alarms.map((a) => a.title),
+      );
+      expect(titles.sort()).toEqual(['1', '2', '3', '4', '5']);
+      expect(third.nextCursor).toBeNull();
+    });
+
+    it('최근에 만든 알림부터, 지정한 상태만 조회한다', async () => {
+      const save = (title: string, status: AlarmStatus, createdAt: string) =>
+        db.getRepository(Alarm).save({
+          type: 'BULK',
+          title,
+          body: '내용',
+          status,
+          createdAt: new Date(createdAt),
+        });
+      await save('이전', 'SENDING', '2026-12-28');
+      await save('최근', 'SENDING', '2026-12-30');
+      await save('다른 상태', 'DRAFT', '2026-12-29');
+
+      const { alarms } = await list({ status: 'SENDING' });
+
+      expect(alarms.map((a) => a.title)).toEqual(['최근', '이전']);
+    });
+
+    it.each([
+      ['status', 'DONE'],
+      ['limit', '0'],
+      ['limit', '101'],
+      ['limit', 'abc'],
+      ['cursor', 'abc'],
+    ])('%s=%s 요청은 거부한다', async (field, value) => {
+      const response = await get('/alarms')
+        .query({ [field]: value })
+        .expect(400);
+
+      expect(response.body).toMatchObject({
+        error: { code: 'VALIDATION_FAILED', details: [{ field }] },
+      });
     });
   });
 });
