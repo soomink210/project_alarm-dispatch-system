@@ -17,8 +17,8 @@ import {
   ApiStartAlarm,
 } from './alarms.docs';
 import { AlarmsService } from './alarms.service';
-import { CreateAlarmDto } from './create-alarm.dto';
-import { AlarmIdDto, FindAlarmsDto } from './find-alarms.dto';
+import { CreateAlarmDto } from './dto/create-alarm.dto';
+import { AlarmIdDto, FindAlarmsDto } from './dto/find-alarms.dto';
 
 @ApiTags('알림')
 @Controller('alarms')

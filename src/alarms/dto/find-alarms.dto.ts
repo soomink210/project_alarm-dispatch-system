@@ -5,7 +5,7 @@ import {
   ALARM_STATUS_DESCRIPTION,
   ALARM_STATUSES,
   type AlarmStatus,
-} from './alarm-status';
+} from '../entities/alarm-status';
 
 export class AlarmIdDto {
   @ApiProperty({ format: 'uuid', description: '알림 ID' })

@@ -4,9 +4,12 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
-import { AlarmRecipient } from '../src/alarms/alarm-recipient.entity';
-import type { AlarmStatus, AlarmType } from '../src/alarms/alarm-status';
-import { Alarm } from '../src/alarms/alarm.entity';
+import { AlarmRecipient } from '../src/alarms/entities/alarm-recipient.entity';
+import type {
+  AlarmStatus,
+  AlarmType,
+} from '../src/alarms/entities/alarm-status';
+import { Alarm } from '../src/alarms/entities/alarm.entity';
 import { createTestApp } from './test-app';
 
 describe('발송 시작·취소 API', () => {

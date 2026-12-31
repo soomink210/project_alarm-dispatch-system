@@ -14,7 +14,7 @@ import {
   ALARM_TYPE_DESCRIPTION,
   ALARM_TYPES,
   type AlarmType,
-} from './alarm-status';
+} from '../entities/alarm-status';
 
 export class CreateAlarmDto {
   @ApiProperty({

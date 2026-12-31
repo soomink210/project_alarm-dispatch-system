@@ -3,18 +3,18 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { ApiException } from '../common/api-exception';
 import type { ErrorCode } from '../common/error-codes';
-import { AlarmRecipient } from './alarm-recipient.entity';
-import { Alarm } from './alarm.entity';
+import { AlarmRecipient } from './entities/alarm-recipient.entity';
+import { Alarm } from './entities/alarm.entity';
 import type {
   AlarmDetail,
   AlarmPage,
   AlarmSummary,
   ChangedAlarm,
   CreatedAlarm,
-} from './alarm-response';
-import type { AlarmStatus } from './alarm-status';
-import type { CreateAlarmDto } from './create-alarm.dto';
-import type { FindAlarmsDto } from './find-alarms.dto';
+} from './dto/alarm-response';
+import type { AlarmStatus } from './entities/alarm-status';
+import type { CreateAlarmDto } from './dto/create-alarm.dto';
+import type { FindAlarmsDto } from './dto/find-alarms.dto';
 
 @Injectable()
 export class AlarmsService {
