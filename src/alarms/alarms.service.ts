@@ -112,6 +112,33 @@ export class AlarmsService {
       startedAt: () => 'now()',
     });
   }
+
+  cancel(id: string): Promise<ChangedAlarm> {
+    return this.db.transaction(async (manager) => {
+      const alarm = await changeStatus(
+        manager,
+        id,
+        ['DRAFT', 'PREPARING', 'SENDING'],
+        'ALARM_NOT_CANCELABLE',
+        {
+          status: () =>
+            "CASE status WHEN 'DRAFT' THEN 'CANCELED' ELSE 'CANCELING' END",
+          finishedAt: () => "CASE status WHEN 'DRAFT' THEN now() END",
+          canceledCount: () =>
+            "CASE status WHEN 'DRAFT' THEN total_count ELSE canceled_count END",
+        },
+      );
+      // 시작 전 알림은 워커가 처리하지 않으므로 수신자까지 여기서 취소
+      if (alarm.status === 'CANCELED') {
+        await manager.update(
+          AlarmRecipient,
+          { alarmId: id },
+          { status: 'CANCELED' },
+        );
+      }
+      return alarm;
+    });
+  }
 }
 
 async function changeStatus(

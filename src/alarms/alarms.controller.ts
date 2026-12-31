@@ -42,4 +42,10 @@ export class AlarmsController {
   start(@Param() { id }: AlarmIdDto) {
     return this.alarms.start(id);
   }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.ACCEPTED)
+  cancel(@Param() { id }: AlarmIdDto) {
+    return this.alarms.cancel(id);
+  }
 }
