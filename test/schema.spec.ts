@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm';
-import { AlarmRecipient } from '../src/alarms/alarm-recipient.entity';
-import { Alarm } from '../src/alarms/alarm.entity';
+import { AlarmRecipient } from '../src/alarms/entities/alarm-recipient.entity';
+import { Alarm } from '../src/alarms/entities/alarm.entity';
 import { createTestDatabase } from './test-database';
 
 describe('DB 스키마', () => {

@@ -1,6 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
-import { AlarmRecipient } from '../alarms/alarm-recipient.entity';
-import { Alarm } from '../alarms/alarm.entity';
+import { AlarmRecipient } from '../alarms/entities/alarm-recipient.entity';
+import { Alarm } from '../alarms/entities/alarm.entity';
 import { CreateTables1798600000000 } from './migrations/1798600000000-create-tables';
 
 export function databaseOptions(url: string): DataSourceOptions {

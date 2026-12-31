@@ -6,8 +6,8 @@ import {
   AlarmPage,
   ChangedAlarm,
   CreatedAlarm,
-} from './alarm-response';
-import { CreateAlarmDto } from './create-alarm.dto';
+} from './dto/alarm-response';
+import { CreateAlarmDto } from './dto/create-alarm.dto';
 
 const ApiInvalidId = () =>
   ApiError('VALIDATION_FAILED', [

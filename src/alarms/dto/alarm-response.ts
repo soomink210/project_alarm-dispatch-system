@@ -6,7 +6,7 @@ import {
   ALARM_TYPES,
   type AlarmStatus,
   type AlarmType,
-} from './alarm-status';
+} from '../entities/alarm-status';
 
 class AlarmCounts {
   @ApiProperty({
