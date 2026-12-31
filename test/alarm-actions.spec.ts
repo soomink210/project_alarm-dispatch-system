@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -106,5 +107,63 @@ describe('발송 시작·취소 API', () => {
     expect(await find(id)).toMatchObject({ totalCount: 2, canceledCount: 2 });
     const recipients = await db.getRepository(AlarmRecipient).find();
     expect(recipients.map((r) => r.status)).toEqual(['CANCELED', 'CANCELED']);
+  });
+
+  describe('동시 요청', () => {
+    // 알림 행을 잠가 모든 요청을 대기시킨 뒤 한꺼번에 풀어, 매번 같은 순서로 경합하게 함
+    const callTogether = async (id: string, actions: Action[]) => {
+      const blocker = db.createQueryRunner();
+      await blocker.startTransaction();
+      try {
+        await blocker.query('SELECT 1 FROM alarms WHERE id = $1 FOR UPDATE', [
+          id,
+        ]);
+
+        const responses: Promise<number>[] = [];
+        for (const action of actions) {
+          responses.push(call(action, id).then((response) => response.status));
+          await waitForBlocked(responses.length);
+        }
+        await blocker.commitTransaction();
+        return await Promise.all(responses);
+      } finally {
+        await blocker.release();
+      }
+    };
+
+    const waitForBlocked = async (count: number) => {
+      for (let i = 0; i < 100; i++) {
+        const [{ blocked }] = await db.query<{ blocked: number }[]>(
+          `SELECT count(*)::int AS blocked FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if (blocked === count) return;
+        await setTimeout(20);
+      }
+      throw new Error('요청이 잠금을 기다리지 않음');
+    };
+
+    it('시작을 동시에 요청하면 하나만 성공한다', async () => {
+      const id = await save();
+
+      const statuses = await callTogether(id, Array<Action>(5).fill('start'));
+
+      expect(statuses.sort()).toEqual([202, 409, 409, 409, 409]);
+      expect((await find(id)).status).toBe('PREPARING');
+    });
+
+    it('시작 직후 취소되면 취소 중으로 바뀐다', async () => {
+      const id = await save();
+
+      expect(await callTogether(id, ['start', 'cancel'])).toEqual([202, 202]);
+      expect((await find(id)).status).toBe('CANCELING');
+    });
+
+    it('취소가 먼저 처리되면 시작할 수 없다', async () => {
+      const id = await save();
+
+      expect(await callTogether(id, ['cancel', 'start'])).toEqual([202, 409]);
+      expect((await find(id)).status).toBe('CANCELED');
+    });
   });
 });
