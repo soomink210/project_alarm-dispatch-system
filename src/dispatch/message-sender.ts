@@ -10,13 +10,17 @@ import { RateLimiter } from './rate-limiter';
 
 // HTTP 타임아웃(10초)보다 길어야 응답을 기다리는 건을 다른 워커가 가져가지 않음
 const LEASE_SECONDS = 30;
+// 점유가 끝나기 전에 응답까지 받도록, 점유 시간에서 HTTP 타임아웃을 뺀 값
+const SEND_WITHIN_MS = 20_000;
 export const MAX_ATTEMPTS = 10;
 const MAX_RETRY_SECONDS = 60;
 const RECONNECT_SECONDS = 1;
 const LOOKUP_DELAY_SECONDS = 5;
 
 type ClaimedRecipient = Message &
-  Pick<AlarmRecipient, 'attemptCount' | 'duplicateStatus'>;
+  Pick<AlarmRecipient, 'attemptCount' | 'duplicateStatus'> & {
+    claimedAt: number;
+  };
 
 @Injectable()
 export class MessageSender {
@@ -56,7 +60,11 @@ export class MessageSender {
   }
 
   async claim(): Promise<ClaimedRecipient | undefined> {
-    const [claimed] = await this.db.query<[ClaimedRecipient[], number]>(
+    // DB 응답이 늦으면 그만큼 점유 시간이 줄어들어, 요청하기 전 시각을 기록
+    const claimedAt = Date.now();
+    const [[claimed]] = await this.db.query<
+      [Omit<ClaimedRecipient, 'claimedAt'>[], number]
+    >(
       `
       WITH target AS MATERIALIZED (
         SELECT recipient.alarm_id, recipient.user_id, alarm.body
@@ -86,10 +94,19 @@ export class MessageSender {
       `,
       [this.workerId, LEASE_SECONDS],
     );
-    return claimed[0];
+    return claimed && { ...claimed, claimedAt };
   }
 
   async deliver(recipient: ClaimedRecipient): Promise<void> {
+    // 워커가 멈췄다 돌아온 사이 다른 워커가 재발송했을 수 있음
+    if (Date.now() - recipient.claimedAt >= SEND_WITHIN_MS) {
+      const { alarmId, userId } = recipient;
+      this.logger.warn(
+        `발송 안 함, 점유한 뒤 20초가 지남 (알림 ${alarmId}, 수신자 ${userId})`,
+      );
+      return;
+    }
+
     const result = await this.messaging.send(recipient);
     if (result.type === 'RATE_LIMITED') {
       await this.rateLimiter.pause(result.retryAfterSeconds);
@@ -108,12 +125,19 @@ export class MessageSender {
     recipient: ClaimedRecipient,
     result: SendResult,
   ): Promise<void> {
-    const { alarmId, userId } = recipient;
+    const { alarmId, userId, attemptCount } = recipient;
     await this.db.transaction(async (manager) => {
-      // 점유 시간이 지나 다른 워커가 이어받았으면 늦게 온 결과로 덮어쓰지 않음
+      // 점유 시간이 지나 다시 점유된 건은 늦게 온 결과로 덮어쓰지 않음
+      // 같은 워커가 다시 점유할 수도 있어 시도 횟수까지 확인
       const { affected } = await manager.update(
         AlarmRecipient,
-        { alarmId, userId, status: 'SENDING', lockedBy: this.workerId },
+        {
+          alarmId,
+          userId,
+          attemptCount,
+          status: 'SENDING',
+          lockedBy: this.workerId,
+        },
         {
           ...changesOf(result, recipient),
           lockedBy: null,

@@ -316,6 +316,7 @@ curl 'http://localhost:3000/alarms?status=COMPLETED&limit=1'
 - 한 페이지의 수신자(최대 1,000명)와 다음 커서를 한 트랜잭션으로 저장해, 워커가 종료돼도 다른 워커가 이어서 저장
 - `FOR UPDATE SKIP LOCKED`로 서로 다른 수신자를 점유하고 DB 잠금을 푼 뒤 외부 API 호출
 - 발송 중 워커가 종료되면 점유 시간 30초가 지난 뒤 다른 워커가 발송 내역부터 확인
+- 점유한 뒤 20초가 지나면 발송하지 않아, 멈췄다 돌아온 워커의 중복 발송 방지
 - [워커가 반복하는 작업](docs/design.md#처리-흐름) · [수신자 저장](docs/design.md#페이지-단위-저장과-복구) · [수신자 점유](docs/design.md#수신자-점유) · [워커 종료](docs/design.md#워커-종료)
 
 ### 타임아웃과 중복 방지
@@ -376,6 +377,7 @@ docker compose run --rm test
 |---|---|---|
 | 발송 중 타임아웃 | 발송 내역을 먼저 조회하고, 내역이 있으면 재발송하지 않음 | [result-checker](test/result-checker.spec.ts) |
 | 발송 중 워커의 점유 시간 만료 | 발송 내역부터 조회하고, 내역이 있으면 성공으로 확정 | [result-checker](test/result-checker.spec.ts) |
+| 점유한 뒤 20초 넘게 멈췄다 돌아온 워커 | 발송하지 않음 | [message-sender](test/message-sender.spec.ts) |
 | 다른 워커가 조회 중인 수신자의 확인 기한 만료 | 실패로 끝내지 않고 조회 결과에 따라 확정 | [result-checker](test/result-checker.spec.ts) |
 | 여러 워커가 동시에 수신자 선택 | 같은 수신자를 두 워커가 동시에 점유하지 않음 | [message-sender](test/message-sender.spec.ts) |
 | 긴급 알림과 대량 알림이 함께 대기 | 긴급 알림 먼저 발송 | [message-sender](test/message-sender.spec.ts) |
@@ -387,13 +389,14 @@ docker compose run --rm test
 | 발송 시작과 취소를 동시에 요청 | 취소가 먼저면 시작 거부, 시작이 먼저면 발송을 멈추고 취소 | [alarm-actions](test/alarm-actions.spec.ts) |
 | 같은 멱등키로 동시에 요청 | 알림을 하나만 생성 | [idempotency](test/idempotency.spec.ts) |
 
-[워커 강제 종료 방법](docs/measurements/README.md#워커-강제-종료-방법) · [mock 서버와 발송 결과 대조](docs/measurements/README.md#발송-결과-대조)
+- **워커 강제 종료**: [실행 방법](docs/measurements/README.md#워커-강제-종료-방법), 발송 중인 워커를 종료하고 다른 워커가 이어서 처리하는지 확인
+- **발송 결과 대조**: [실행 방법](docs/measurements/README.md#발송-결과-대조), DB에 저장된 결과와 mock 서버의 발송 내역을 비교해 누락과 중복 확인
 
 ## 한계와 개선 방향
 
 ### 현재 구조의 한계
 
-- **중복 발송**: 워커가 점유 만료 후 복귀하거나 외부 발송 내역이 사라지면 중복 가능, [중복 확인](docs/design.md#재발송과-중복-확인)이 끝난 뒤 발생한 중복은 건수에 포함되지 않음
+- **중복 발송**: 워커가 발송 직전에 멈췄다 돌아오거나 외부 발송 내역이 사라지면 중복 가능, [중복 확인](docs/design.md#재발송과-중복-확인)이 끝난 뒤 발생한 중복은 건수에 포함되지 않음
 - **속도 제한**: 요청이 몰리면 순간적으로 초당 50건을 넘을 수 있고, 429를 받기 전에 이미 차례를 얻은 워커는 예정대로 발송 가능
 - **취소 범위**: 취소 전에 워커가 점유한 수신자에게는 취소 요청 이후에도 발송 가능
 - **결과 오판**: 1시간 동안 발송 내역을 확인하지 못하면, 실제로 받은 수신자도 `RESULT_UNCONFIRMED`로 남을 수 있음
