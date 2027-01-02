@@ -53,7 +53,7 @@ describe('DB 스키마', () => {
         `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'migrations'`,
       );
 
-    await db.undoLastMigration();
+    for (let i = 0; i < db.migrations.length; i++) await db.undoLastMigration();
     expect(await tables()).toHaveLength(0);
 
     await db.runMigrations();

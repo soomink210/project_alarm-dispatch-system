@@ -3,6 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import type { Env } from '../config/env';
+import {
+  resultOfError,
+  resultOfResponse,
+  type SendResult,
+} from './send-result';
 import { UserPage } from './user-page';
 
 const TIMEOUT_MS = 10_000;
@@ -11,6 +16,12 @@ const PAGE_SIZE = 1000;
 export interface UserIdPage {
   userIds: string[];
   nextCursor: string | null;
+}
+
+export interface Message {
+  alarmId: string;
+  userId: string;
+  body: string;
 }
 
 @Injectable()
@@ -41,5 +52,24 @@ export class MessagingClient {
       userIds: page.users.map((user) => user.id),
       nextCursor: page.nextCursor,
     };
+  }
+
+  async send({ alarmId, userId, body }: Message): Promise<SendResult> {
+    try {
+      const response = await fetch(new URL('/v1/messages', this.baseUrl), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          alarmId,
+          recipientId: userId,
+          body,
+          clientRef: `${alarmId}:${userId}`,
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      return await resultOfResponse(response);
+    } catch (error) {
+      return resultOfError(error);
+    }
   }
 }

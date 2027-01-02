@@ -5,6 +5,7 @@ import {
   Logger,
   OnApplicationBootstrap,
 } from '@nestjs/common';
+import { MessageSender } from './message-sender';
 import { RecipientLoader } from './recipient-loader';
 
 const IDLE_MS = 1000;
@@ -17,7 +18,10 @@ export class Dispatcher
   private readonly shutdown = new AbortController();
   private running?: Promise<void>;
 
-  constructor(private readonly loader: RecipientLoader) {}
+  constructor(
+    private readonly loader: RecipientLoader,
+    private readonly sender: MessageSender,
+  ) {}
 
   onApplicationBootstrap() {
     // 반복 작업이 끝나길 기다리면 앱 시작이 완료되지 않으므로 await하지 않음
@@ -34,17 +38,28 @@ export class Dispatcher
     const { signal } = this.shutdown;
     this.logger.log('워커 시작');
 
+    // 수신자를 저장하는 동안에도 긴급 알림이 나가도록 따로 반복
+    await Promise.all([
+      this.repeat(() => this.loader.prepareNext(signal)),
+      this.repeat(() => this.sender.sendNext(signal)),
+    ]);
+    await this.sender.waitForDeliveries();
+  }
+
+  private async repeat(work: () => Promise<boolean>) {
+    const { signal } = this.shutdown;
+
     while (!signal.aborted) {
-      const worked = await this.prepareNext(signal);
+      const worked = await this.attempt(work);
       if (worked) continue;
       await sleep(IDLE_MS, undefined, { signal }).catch(() => undefined);
     }
   }
 
   // DB가 잠시 끊겨도 워커가 멈추지 않고 다음 반복에서 다시 시도
-  private async prepareNext(signal: AbortSignal): Promise<boolean> {
+  private async attempt(work: () => Promise<boolean>): Promise<boolean> {
     try {
-      return await this.loader.prepareNext(signal);
+      return await work();
     } catch (error) {
       this.logger.error(error);
       return false;

@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
+import { AlarmRecipient } from '../src/alarms/entities/alarm-recipient.entity';
 import { Alarm } from '../src/alarms/entities/alarm.entity';
 import { ApiModule } from '../src/api.module';
 import { RecipientLoader } from '../src/dispatch/recipient-loader';
@@ -29,16 +30,35 @@ describe('모듈 구성', () => {
         .overrideProvider(DataSource)
         .useValue(db)
         .compile();
+      const messaging = app.get(MessagingClient);
       jest
-        .spyOn(app.get(MessagingClient), 'findUsers')
+        .spyOn(messaging, 'findUsers')
         .mockResolvedValue({ userIds: ['u_1'], nextCursor: null });
-      return { app, db };
+      const send = jest
+        .spyOn(messaging, 'send')
+        .mockResolvedValue({ type: 'SENT', messageId: 'm_1' });
+      return { app, db, send };
     };
 
-    const waitUntilSending = async (db: DataSource) => {
-      while (!(await db.getRepository(Alarm).existsBy({ status: 'SENDING' }))) {
+    const waitUntil = async (condition: () => boolean | Promise<boolean>) => {
+      while (!(await condition())) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+    };
+
+    const isSent = (db: DataSource) => () =>
+      db.getRepository(AlarmRecipient).existsBy({ status: 'SENT' });
+
+    const saveUrgentAlarm = async (db: DataSource) => {
+      const { id } = await db.getRepository(Alarm).save({
+        type: 'URGENT',
+        title: '제목',
+        body: '본문',
+        status: 'SENDING',
+        startedAt: new Date(),
+      });
+      const recipients = db.getRepository(AlarmRecipient);
+      await recipients.insert({ alarmId: id, userId: 'u_1' });
     };
 
     it('대기 중에 종료 요청을 받아도 바로 끝나고 DB 연결을 닫는다', async () => {
@@ -52,7 +72,7 @@ describe('모듈 구성', () => {
       expect(db.isInitialized).toBe(false);
     });
 
-    it('오류가 나도 멈추지 않고 시작된 대량 알림의 수신자를 저장한다', async () => {
+    it('오류가 나도 멈추지 않고 시작된 대량 알림을 저장하고 발송한다', async () => {
       const { app, db } = await startWorker();
       jest
         .spyOn(app.get(RecipientLoader), 'prepareNext')
@@ -66,9 +86,48 @@ describe('모듈 구성', () => {
       });
 
       await app.init();
-      await waitUntilSending(db);
+      await waitUntil(isSent(db));
 
       await app.close();
+    });
+
+    it('수신자를 저장하는 동안에도 긴급 알림을 발송한다', async () => {
+      const { app, db } = await startWorker();
+      let finishLoading = () => {};
+      jest
+        .spyOn(app.get(RecipientLoader), 'prepareNext')
+        .mockReturnValueOnce(
+          new Promise((resolve) => (finishLoading = () => resolve(true))),
+        );
+      await saveUrgentAlarm(db);
+
+      await app.init();
+      await waitUntil(isSent(db));
+
+      finishLoading();
+      await app.close();
+    });
+
+    it('종료 요청을 받으면 보내던 메시지의 결과를 저장하고 끝낸다', async () => {
+      const { app, db, send } = await startWorker();
+      let respond = () => {};
+      send.mockReturnValue(
+        new Promise((resolve) => {
+          respond = () => resolve({ type: 'SENT', messageId: 'm_1' });
+        }),
+      );
+      await saveUrgentAlarm(db);
+      await app.init();
+      await waitUntil(() => send.mock.calls.length > 0);
+
+      const closed = app.close();
+      setTimeout(respond, 200);
+      await closed;
+
+      // 종료하면서 닫힌 연결을 다시 열어 저장된 결과 확인
+      await db.initialize();
+      expect(await isSent(db)()).toBe(true);
+      await db.destroy();
     });
   });
 });

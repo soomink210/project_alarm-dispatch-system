@@ -18,6 +18,21 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...required, PORT })).toThrow('PORT');
   });
 
+  it('초당 발송량은 숫자로 바꾸고, 없으면 48을 쓴다', () => {
+    const env = { ...required, MESSAGES_PER_SECOND: '100' };
+
+    expect(validateEnv(env).MESSAGES_PER_SECOND).toBe(100);
+    expect(validateEnv(required).MESSAGES_PER_SECOND).toBe(48);
+  });
+
+  it.each(['0', 'abc', ''])(
+    '초당 발송량이 "%s"이면 실패한다',
+    (MESSAGES_PER_SECOND) => {
+      const env = { ...required, MESSAGES_PER_SECOND };
+      expect(() => validateEnv(env)).toThrow('MESSAGES_PER_SECOND');
+    },
+  );
+
   it.each(['DATABASE_URL', 'MESSAGING_API_URL'])(
     '%s이 없으면 실패한다',
     (name) => {
