@@ -175,7 +175,6 @@ describe('알림 API', () => {
         status: 'SENDING',
         totalCount: 10,
         sentCount: 7,
-        failedCount: 1,
       });
 
       const response = await get('/alarms/' + id).expect(200);
@@ -186,7 +185,7 @@ describe('알림 API', () => {
           id,
           ...bulk,
           status: 'SENDING',
-          counts: { total: 10, sent: 7, failed: 1, canceled: 0, duplicated: 0 },
+          counts: { total: 10, sent: 7, failed: 0, canceled: 0, duplicated: 0 },
           cancelRequestedAt: null,
           failures: [],
         },
@@ -197,7 +196,7 @@ describe('알림 API', () => {
       const save = async (recipients: Partial<AlarmRecipient>[]) => {
         const { id } = await db
           .getRepository(Alarm)
-          .save({ ...bulk, type: 'BULK', status: 'SENDING' });
+          .save({ ...bulk, type: 'BULK', status: 'SENDING', failedCount: 5 });
         await db.getRepository(AlarmRecipient).insert(
           recipients.map((recipient, index) => ({
             alarmId: id,
@@ -224,6 +223,8 @@ describe('알림 API', () => {
 
       expect(response.body).toMatchObject({
         data: {
+          // 저장된 건수(5)가 늦어도 이유별 합과 일치
+          counts: { failed: 7 },
           failures: [
             { code: 'SEND_FAILED', count: 3 },
             { code: 'RECIPIENT_BLOCKED', count: 2 },

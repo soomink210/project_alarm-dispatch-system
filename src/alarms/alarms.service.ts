@@ -122,7 +122,15 @@ export class AlarmsService {
       `,
       [id],
     );
-    return { ...summaryOf(alarm), body: alarm.body, failures };
+    const summary = summaryOf(alarm);
+    // 저장된 실패 건수는 몇 초 늦어 이유별 합과 다를 수 있으므로, 방금 센 값으로 응답
+    const failed = failures.reduce((sum, { count }) => sum + count, 0);
+    return {
+      ...summary,
+      counts: { ...summary.counts, failed },
+      body: alarm.body,
+      failures,
+    };
   }
 
   start(id: string): Promise<ChangedAlarm> {

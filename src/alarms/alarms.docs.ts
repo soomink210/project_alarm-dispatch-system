@@ -61,6 +61,7 @@ export const ApiFindAlarms = () =>
 - 최신순 정렬
 - 다음 페이지: 응답의 nextCursor를 cursor에 넣어 요청
 - 조회 중 새 알림이 생겨도 중복·누락 없음
+- 발송 중인 알림의 건수는 실제보다 몇 초 늦을 수 있음, 완료되거나 취소되면 일치
 `,
     }),
     ApiSuccess(200, AlarmPage),
@@ -75,7 +76,7 @@ export const ApiFindAlarm = () =>
       summary: '알림 단건 조회',
       description: `
 - 상태, 발송 건수, 실패 이유별 인원, 본문 조회
-- 발송 건수는 실제보다 몇 초 늦을 수 있음, 발송 중에는 실패 이유별 인원의 합과 다를 수 있음
+- 발송 건수는 실제보다 몇 초 늦을 수 있음, 실패 건수는 조회 시점 기준
 `,
     }),
     ApiSuccess(200, AlarmDetail),
