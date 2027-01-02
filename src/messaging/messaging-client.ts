@@ -11,7 +11,7 @@ import {
 import { type SentMessage, SentMessageList } from './sent-message-list';
 import { UserPage } from './user-page';
 
-const TIMEOUT_MS = 10_000;
+export const TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 1000;
 
 export interface UserIdPage {

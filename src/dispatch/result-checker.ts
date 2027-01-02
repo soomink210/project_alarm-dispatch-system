@@ -6,7 +6,7 @@ import type { SentMessage } from '../messaging/sent-message-list';
 import { MAX_ATTEMPTS } from './message-sender';
 
 const BATCH_SIZE = 10;
-// 조회 타임아웃(10초)보다 길어야 조회 중인 건을 다른 워커가 가져가지 않음
+// HTTP 타임아웃보다 길어야 조회 중인 건을 다른 워커가 가져가지 않음
 const LEASE_SECONDS = 30;
 
 type UnknownRecipient = Pick<
