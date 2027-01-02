@@ -31,3 +31,19 @@ export type RecipientStatus =
   'PENDING' | 'SENDING' | 'UNKNOWN' | 'SENT' | 'FAILED' | 'CANCELED';
 
 export type DuplicateStatus = 'NONE' | 'SUSPECTED' | 'CONFIRMED';
+
+export const FAILURE_CODES = [
+  'RECIPIENT_BLOCKED',
+  'RECIPIENT_NOT_FOUND',
+  'RESULT_UNCONFIRMED',
+  'SEND_FAILED',
+] as const;
+
+export type FailureCode = (typeof FAILURE_CODES)[number];
+
+export const FAILURE_CODE_DESCRIPTION = `
+- RECIPIENT_BLOCKED: 수신 거부
+- RECIPIENT_NOT_FOUND: 없는 사용자
+- RESULT_UNCONFIRMED: 1시간 동안 발송 결과를 확인하지 못함, 실제로 받았을 수 있음
+- SEND_FAILED: 그 외 발송 실패
+`;

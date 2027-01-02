@@ -10,14 +10,13 @@ import { RateLimiter } from './rate-limiter';
 
 // HTTP 타임아웃(10초)보다 길어야 응답을 기다리는 건을 다른 워커가 가져가지 않음
 const LEASE_SECONDS = 30;
-const MAX_ATTEMPTS = 10;
+export const MAX_ATTEMPTS = 10;
 const MAX_RETRY_SECONDS = 60;
 const RECONNECT_SECONDS = 1;
 const LOOKUP_DELAY_SECONDS = 5;
 
-interface ClaimedRecipient extends Message {
-  attemptCount: number;
-}
+type ClaimedRecipient = Message &
+  Pick<AlarmRecipient, 'attemptCount' | 'duplicateStatus'>;
 
 @Injectable()
 export class MessageSender {
@@ -82,7 +81,8 @@ export class MessageSender {
       FROM target
       WHERE r.alarm_id = target.alarm_id AND r.user_id = target.user_id
       RETURNING r.alarm_id AS "alarmId", r.user_id AS "userId", target.body,
-        r.attempt_count AS "attemptCount"
+        r.attempt_count AS "attemptCount",
+        r.duplicate_status AS "duplicateStatus"
       `,
       [this.workerId, LEASE_SECONDS],
     );
@@ -105,16 +105,17 @@ export class MessageSender {
   }
 
   private async saveResult(
-    { alarmId, userId, attemptCount }: ClaimedRecipient,
+    recipient: ClaimedRecipient,
     result: SendResult,
   ): Promise<void> {
+    const { alarmId, userId } = recipient;
     await this.db.transaction(async (manager) => {
       // 점유 시간이 지나 다른 워커가 이어받았으면 늦게 온 결과로 덮어쓰지 않음
       const { affected } = await manager.update(
         AlarmRecipient,
         { alarmId, userId, status: 'SENDING', lockedBy: this.workerId },
         {
-          ...changesOf(result, attemptCount + 1),
+          ...changesOf(result, recipient),
           lockedBy: null,
           lockedUntil: null,
         },
@@ -145,12 +146,16 @@ export class MessageSender {
 
 function changesOf(
   result: SendResult,
-  attemptCount: number,
+  recipient: ClaimedRecipient,
 ): QueryDeepPartialEntity<AlarmRecipient> {
+  const attemptCount = recipient.attemptCount + 1;
   switch (result.type) {
     case 'SENT':
       return {
-        status: 'SENT',
+        // 재발송한 건은 두 번 받았을 수 있어, 내역을 조회한 뒤 확정
+        ...(recipient.duplicateStatus === 'SUSPECTED'
+          ? NEEDS_CHECK
+          : { status: 'SENT' }),
         attemptCount,
         messageId: result.messageId,
         errorCode: null,
@@ -173,10 +178,9 @@ function changesOf(
     }
     case 'UNKNOWN':
       return {
-        status: 'UNKNOWN',
+        ...NEEDS_CHECK,
         attemptCount,
         errorCode: result.errorCode,
-        nextAttemptAt: secondsLater(LOOKUP_DELAY_SECONDS),
       };
     // 발송을 시도하지 못한 것이므로 횟수에 포함하지 않음
     case 'RATE_LIMITED':
@@ -196,3 +200,9 @@ function changesOf(
 
 const secondsLater = (seconds: number) => () =>
   `now() + interval '${seconds} seconds'`;
+
+const NEEDS_CHECK = {
+  status: 'UNKNOWN' as const,
+  unknownSince: () => 'now()',
+  nextAttemptAt: secondsLater(LOOKUP_DELAY_SECONDS),
+};

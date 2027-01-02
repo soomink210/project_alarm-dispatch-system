@@ -175,7 +175,6 @@ describe('알림 API', () => {
         status: 'SENDING',
         totalCount: 10,
         sentCount: 7,
-        failedCount: 1,
       });
 
       const response = await get('/alarms/' + id).expect(200);
@@ -186,7 +185,71 @@ describe('알림 API', () => {
           id,
           ...bulk,
           status: 'SENDING',
-          counts: { total: 10, sent: 7, failed: 1, canceled: 0, duplicated: 0 },
+          counts: { total: 10, sent: 7, failed: 0, canceled: 0, duplicated: 0 },
+          cancelRequestedAt: null,
+          failures: [],
+        },
+      });
+    });
+
+    it('실패한 수신자만 세고, 외부 API의 코드는 우리 코드로 바꿔 많은 순으로 응답한다', async () => {
+      const save = async (recipients: Partial<AlarmRecipient>[]) => {
+        const { id } = await db
+          .getRepository(Alarm)
+          .save({ ...bulk, type: 'BULK', status: 'SENDING', failedCount: 5 });
+        await db.getRepository(AlarmRecipient).insert(
+          recipients.map((recipient, index) => ({
+            alarmId: id,
+            userId: `u_${index}`,
+            ...recipient,
+          })),
+        );
+        return id;
+      };
+      const id = await save([
+        { status: 'FAILED', errorCode: 'UNKNOWN_RECIPIENT' },
+        { status: 'FAILED', errorCode: 'RESULT_UNCONFIRMED' },
+        { status: 'FAILED', errorCode: 'RECIPIENT_BLOCKED' },
+        { status: 'FAILED', errorCode: 'RECIPIENT_BLOCKED' },
+        { status: 'FAILED', errorCode: 'INTERNAL_ERROR' },
+        { status: 'FAILED', errorCode: 'SERVICE_UNAVAILABLE' },
+        { status: 'FAILED', errorCode: 'TimeoutError' },
+        { status: 'PENDING', errorCode: 'INTERNAL_ERROR' },
+        { status: 'SENT' },
+      ]);
+      await save([{ status: 'FAILED', errorCode: 'RECIPIENT_BLOCKED' }]);
+
+      const response = await get('/alarms/' + id).expect(200);
+
+      expect(response.body).toMatchObject({
+        data: {
+          // 저장된 건수(5)가 늦어도 이유별 합과 일치
+          counts: { failed: 7 },
+          failures: [
+            { code: 'SEND_FAILED', count: 3 },
+            { code: 'RECIPIENT_BLOCKED', count: 2 },
+            { code: 'RECIPIENT_NOT_FOUND', count: 1 },
+            { code: 'RESULT_UNCONFIRMED', count: 1 },
+          ],
+        },
+      });
+    });
+
+    it('취소를 요청한 시각을 응답한다', async () => {
+      const { id } = await db
+        .getRepository(Alarm)
+        .save({ ...bulk, type: 'BULK', status: 'SENDING' });
+      await request(app.getHttpServer())
+        .post(`/alarms/${id}/cancel`)
+        .expect(202);
+
+      const response = await get('/alarms/' + id).expect(200);
+
+      expect(response.body).toMatchObject({
+        data: {
+          status: 'CANCELING',
+          cancelRequestedAt: expect.stringMatching(/Z$/) as string,
+          finishedAt: null,
         },
       });
     });

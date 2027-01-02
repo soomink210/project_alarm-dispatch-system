@@ -86,6 +86,54 @@ describe('MessagingClient', () => {
     await expect(client.findUsers(null)).rejects.toThrow('응답 형식');
   });
 
+  describe('발송 내역 조회', () => {
+    const find = () => client.findSentMessages('alarm-1', 'u_1');
+
+    it('발송할 때와 같은 clientRef로 조회한다', async () => {
+      respond(200, {
+        messages: [
+          {
+            messageId: 'm_1',
+            recipientId: 'u_1',
+            sentAt: '2027-01-02T00:00:00Z',
+          },
+        ],
+      });
+
+      await expect(find()).resolves.toMatchObject([
+        { messageId: 'm_1', sentAt: new Date('2027-01-02T00:00:00Z') },
+      ]);
+      expect(requestedUrl).toBe('/v1/messages?clientRef=alarm-1%3Au_1');
+    });
+
+    it('내역이 없으면 빈 목록을 돌려준다', async () => {
+      respond(200, { messages: [] });
+
+      await expect(find()).resolves.toEqual([]);
+    });
+
+    // 내역 없음으로 처리하면 중복 발송되는 응답
+    it.each([
+      [404, { messages: [] }, 'HTTP 404'],
+      [503, { messages: [] }, 'HTTP 503'],
+      [200, {}, '응답 형식'],
+      [200, [], '응답 형식'],
+      [200, null, '응답 형식'],
+      [200, { messages: null }, '응답 형식'],
+      [200, { messages: [null] }, '응답 형식'],
+      [200, { messages: [{ sentAt: '2027-01-02T00:00:00Z' }] }, '응답 형식'],
+      [200, { messages: [{ messageId: 'm_1' }] }, '응답 형식'],
+      [200, { messages: [{ messageId: 'm_1', sentAt: 'x' }] }, '응답 형식'],
+    ])(
+      '%i %j 응답은 내역 없음이 아닌 실패로 본다',
+      async (status, body, message) => {
+        respond(status, body);
+
+        await expect(find()).rejects.toThrow(message);
+      },
+    );
+  });
+
   describe('메시지 발송', () => {
     const message = { alarmId: 'alarm-1', userId: 'u_1', body: '본문' };
 
