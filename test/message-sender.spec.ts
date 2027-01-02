@@ -12,6 +12,7 @@ describe('MessageSender', () => {
   let db: DataSource;
   const send = jest.fn<Promise<SendResult>, unknown[]>();
   const pause = jest.fn();
+  const waitForTurn = jest.fn();
 
   beforeAll(async () => {
     db = await createTestDatabase('alarm_test_sender');
@@ -23,13 +24,14 @@ describe('MessageSender', () => {
     await db.query('TRUNCATE alarms CASCADE');
     send.mockReset();
     pause.mockReset();
+    waitForTurn.mockReset();
   });
 
   const newWorker = () =>
     new MessageSender(
       db,
       { send } as unknown as MessagingClient,
-      { pause } as unknown as RateLimiter,
+      { pause, waitForTurn } as unknown as RateLimiter,
     );
   const secondsAgo = (seconds: number) => new Date(Date.now() - seconds * 1000);
 
@@ -150,6 +152,71 @@ describe('MessageSender', () => {
 
     const claimedIds = claimed.flatMap((message) => message?.userId ?? []);
     expect(claimedIds.sort()).toEqual(userIds.sort());
+  });
+
+  describe('차례대로 발송', () => {
+    const { signal } = new AbortController();
+    const sent: SendResult = { type: 'SENT', messageId: 'm_1' };
+
+    it('차례를 얻은 뒤에 수신자를 고른다', async () => {
+      waitForTurn.mockImplementationOnce(() =>
+        saveAlarm('차례를 기다리는 동안 시작된 긴급', ['u_1'], {
+          type: 'URGENT',
+        }),
+      );
+      await saveAlarm('대량', ['u_1']);
+      send.mockResolvedValue(sent);
+      const worker = newWorker();
+
+      await expect(worker.sendNext(signal)).resolves.toBe(true);
+      await worker.waitForDeliveries();
+
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ body: '차례를 기다리는 동안 시작된 긴급' }),
+      );
+    });
+
+    it('응답을 기다리지 않고 다음 수신자를 발송한다', async () => {
+      await saveAlarm('본문', ['u_1', 'u_2']);
+      const respond: (() => void)[] = [];
+      send.mockImplementation(
+        () => new Promise((resolve) => respond.push(() => resolve(sent))),
+      );
+      const worker = newWorker();
+
+      await worker.sendNext(signal);
+      await worker.sendNext(signal);
+      expect(send).toHaveBeenCalledTimes(2);
+
+      respond.forEach((finish) => finish());
+      await worker.waitForDeliveries();
+      const recipients = db.getRepository(AlarmRecipient);
+      expect(await recipients.countBy({ status: 'SENT' })).toBe(2);
+    });
+
+    it('차례를 기다리다 종료 요청을 받으면 발송하지 않는다', async () => {
+      await saveAlarm('본문', ['u_1']);
+      const shutdown = new AbortController();
+      waitForTurn.mockImplementationOnce(() => shutdown.abort());
+
+      await expect(newWorker().sendNext(shutdown.signal)).resolves.toBe(false);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('연결하지 못하면 차례를 쓰지 않고 한 번 쉰 뒤 다시 발송한다', async () => {
+      await saveAlarm('본문', ['u_1', 'u_2']);
+      send.mockResolvedValueOnce({ type: 'NOT_CONNECTED', errorCode: 'E' });
+      send.mockResolvedValueOnce(sent);
+      const worker = newWorker();
+      await worker.sendNext(signal);
+      await worker.waitForDeliveries();
+
+      await expect(worker.sendNext(signal)).resolves.toBe(false);
+      expect(waitForTurn).toHaveBeenCalledTimes(1);
+
+      await expect(worker.sendNext(signal)).resolves.toBe(true);
+      await worker.waitForDeliveries();
+    });
   });
 
   describe('발송 결과 저장', () => {

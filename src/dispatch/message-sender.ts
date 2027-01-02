@@ -23,12 +23,38 @@ interface ClaimedRecipient extends Message {
 export class MessageSender {
   private readonly logger = new Logger(MessageSender.name);
   private readonly workerId = `${hostname()}:${randomUUID()}`;
+  private readonly deliveries = new Set<Promise<void>>();
+  private disconnected = false;
 
   constructor(
     private readonly db: DataSource,
     private readonly messaging: MessagingClient,
     private readonly rateLimiter: RateLimiter,
   ) {}
+
+  async sendNext(signal: AbortSignal): Promise<boolean> {
+    // 연결되지 않는 워커가 다른 워커의 차례까지 쓰지 않도록 잠시 쉼
+    if (this.disconnected) {
+      this.disconnected = false;
+      return false;
+    }
+    await this.rateLimiter.waitForTurn(signal);
+    if (signal.aborted) return false;
+
+    const recipient = await this.claim();
+    if (!recipient) return false;
+
+    // 응답을 기다리면 초당 발송량을 채울 수 없어 await하지 않음
+    const delivery = this.deliver(recipient)
+      .catch((error) => this.logger.error(error))
+      .finally(() => this.deliveries.delete(delivery));
+    this.deliveries.add(delivery);
+    return true;
+  }
+
+  async waitForDeliveries(): Promise<void> {
+    await Promise.all(this.deliveries);
+  }
 
   async claim(): Promise<ClaimedRecipient | undefined> {
     const [claimed] = await this.db.query<[ClaimedRecipient[], number]>(
@@ -70,6 +96,10 @@ export class MessageSender {
       this.logger.warn(
         `429 응답, 모든 워커의 발송을 ${result.retryAfterSeconds}초 중지`,
       );
+    }
+    if (result.type === 'NOT_CONNECTED') {
+      this.disconnected = true;
+      this.logger.warn(`발송 API 연결 실패 (${result.errorCode})`);
     }
     await this.saveResult(recipient, result);
   }
