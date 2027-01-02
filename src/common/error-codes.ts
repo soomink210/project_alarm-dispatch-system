@@ -5,6 +5,10 @@ export const ERROR_CODES = {
     status: HttpStatus.BAD_REQUEST,
     message: '요청 값을 확인하세요.',
   },
+  IDEMPOTENCY_KEY_REUSED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: '이미 다른 내용의 요청에 사용한 멱등키입니다.',
+  },
   ALARM_NOT_FOUND: {
     status: HttpStatus.NOT_FOUND,
     message: '알림을 찾을 수 없습니다.',

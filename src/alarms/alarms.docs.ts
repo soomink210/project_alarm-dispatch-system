@@ -1,5 +1,5 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiBody, ApiOperation } from '@nestjs/swagger';
+import { ApiBody, ApiHeader, ApiOperation } from '@nestjs/swagger';
 import { ApiError, ApiSuccess } from '../common/swagger';
 import {
   AlarmDetail,
@@ -23,7 +23,19 @@ export const ApiCreateAlarm = () =>
 - 대량 알림: 전체 사용자
 - 긴급 알림: recipientIds로 지정한 사용자
 - 수신자 ID의 존재 여부는 확인하지 않음, 없는 ID는 발송 시 실패로 기록
+- 응답을 받지 못해 다시 요청할 때 같은 Idempotency-Key를 보내면 알림이 하나만 생성됨
 `,
+    }),
+    ApiHeader({
+      name: 'Idempotency-Key',
+      required: false,
+      description: `
+- 1~255자, 요청마다 새로 만든 UUID 권장
+- 같은 키, 같은 내용: 처음 요청과 같은 응답
+- 같은 키, 다른 내용: 422
+- 키가 없으면 요청할 때마다 새로 생성
+`,
+      schema: { type: 'string', maxLength: 255 },
     }),
     ApiBody({
       type: CreateAlarmDto,
@@ -51,6 +63,7 @@ export const ApiCreateAlarm = () =>
     ApiError('VALIDATION_FAILED', [
       { field: 'title', reason: '제목은 100자까지 입력할 수 있습니다.' },
     ]),
+    ApiError('IDEMPOTENCY_KEY_REUSED'),
   );
 
 export const ApiFindAlarms = () =>
