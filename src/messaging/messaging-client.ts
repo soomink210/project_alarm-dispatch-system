@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type ClassConstructor, plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import type { Env } from '../config/env';
+import type { WorkerEnv } from '../config/env';
 import {
   resultOfError,
   resultOfResponse,
@@ -29,7 +29,7 @@ export interface Message {
 export class MessagingClient {
   private readonly baseUrl: string;
 
-  constructor(config: ConfigService<Env, true>) {
+  constructor(config: ConfigService<WorkerEnv, true>) {
     this.baseUrl = config.get('MESSAGING_API_URL', { infer: true });
   }
 

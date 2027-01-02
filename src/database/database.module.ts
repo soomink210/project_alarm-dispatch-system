@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import type { Env } from '../config/env';
+import type { DatabaseEnv } from '../config/env';
 import { databaseOptions } from './database.options';
 
 @Module({
   imports: [
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) =>
+      useFactory: (config: ConfigService<DatabaseEnv, true>) =>
         databaseOptions(config.get('DATABASE_URL', { infer: true })),
     }),
   ],
