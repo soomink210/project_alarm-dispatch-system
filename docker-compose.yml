@@ -66,6 +66,8 @@ services:
     build:
       context: .
       target: test
+    environment:
+      TEST_DATABASE_URL: postgresql://alarm:alarm@postgres:5432/alarm
     profiles: ['test']
     depends_on:
       postgres:
