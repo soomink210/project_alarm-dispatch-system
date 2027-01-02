@@ -8,6 +8,9 @@ import type { AlarmStatus, AlarmType } from './alarm-status';
   `status IN ('DRAFT', 'PREPARING', 'SENDING', 'COMPLETED', 'CANCELING', 'CANCELED')`,
 )
 @Index('idx_alarms_created', ['createdAt', 'id'])
+@Index('idx_alarms_active', ['startedAt'], {
+  where: `status IN ('PREPARING', 'SENDING', 'CANCELING')`,
+})
 export class Alarm {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

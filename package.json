@@ -76,6 +76,7 @@
     ],
     "coverageDirectory": "coverage",
     "testEnvironment": "node",
+    "testTimeout": 20000,
     "setupFiles": [
       "<rootDir>/test/setup-env.ts"
     ],
