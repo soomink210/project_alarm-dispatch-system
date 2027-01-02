@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -27,8 +28,11 @@ export class AlarmsController {
 
   @Post()
   @ApiCreateAlarm()
-  create(@Body() dto: CreateAlarmDto) {
-    return this.alarms.create(dto);
+  create(
+    @Body() dto: CreateAlarmDto,
+    @Headers('Idempotency-Key') idempotencyKey?: string,
+  ) {
+    return this.alarms.create(dto, idempotencyKey);
   }
 
   @Get()

@@ -1,4 +1,11 @@
-import { Check, Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Check,
+  Column,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+  Unique,
+} from 'typeorm';
 import type { AlarmStatus, AlarmType } from './alarm-status';
 
 @Entity('alarms')
@@ -7,6 +14,7 @@ import type { AlarmStatus, AlarmType } from './alarm-status';
   'chk_alarms_status',
   `status IN ('DRAFT', 'PREPARING', 'SENDING', 'COMPLETED', 'CANCELING', 'CANCELED')`,
 )
+@Unique('uq_alarms_idempotency_key', ['idempotencyKey'])
 @Index('idx_alarms_created', ['createdAt', 'id'])
 @Index('idx_alarms_active', ['startedAt'], {
   where: `status IN ('PREPARING', 'SENDING', 'CANCELING')`,
@@ -26,6 +34,12 @@ export class Alarm {
 
   @Column({ type: 'text', default: 'DRAFT' })
   status!: AlarmStatus;
+
+  @Column({ name: 'idempotency_key', type: 'text', nullable: true })
+  idempotencyKey!: string | null;
+
+  @Column({ name: 'request_hash', type: 'text', nullable: true })
+  requestHash!: string | null;
 
   @Column({ name: 'user_cursor', type: 'text', nullable: true })
   userCursor!: string | null;

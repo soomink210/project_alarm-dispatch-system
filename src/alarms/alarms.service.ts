@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
@@ -21,12 +22,10 @@ import type { FindAlarmsDto } from './dto/find-alarms.dto';
 export class AlarmsService {
   constructor(private readonly db: DataSource) {}
 
-  async create({
-    type,
-    title,
-    body,
-    recipientIds,
-  }: CreateAlarmDto): Promise<CreatedAlarm> {
+  async create(
+    { type, title, body, recipientIds }: CreateAlarmDto,
+    idempotencyKey?: string,
+  ): Promise<CreatedAlarm> {
     // 일부에게만 보내려던 요청이 전체 발송으로 처리되지 않도록 거부
     if (type === 'BULK' && recipientIds !== undefined) {
       throw new ApiException('VALIDATION_FAILED', [
@@ -37,21 +36,53 @@ export class AlarmsService {
       ]);
     }
 
+    if (
+      idempotencyKey !== undefined &&
+      (idempotencyKey === '' || idempotencyKey.length > 255)
+    ) {
+      throw new ApiException('VALIDATION_FAILED', [
+        { field: 'Idempotency-Key', reason: '멱등키는 1~255자여야 합니다.' },
+      ]);
+    }
+
     const requestedIds = recipientIds ?? [];
     const userIds = [...new Set(requestedIds)];
 
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify([type, title, body, requestedIds]))
+      .digest('hex');
+
     const alarm = await this.db.transaction(async (manager) => {
-      const saved = await manager.save(Alarm, {
-        type,
-        title,
-        body,
-        totalCount: userIds.length,
-      });
+      // 조회 후 저장하면 동시 요청이 모두 저장될 수 있어, UNIQUE로 하나만 저장
+      const result = await manager
+        .createQueryBuilder()
+        .insert()
+        .into(Alarm)
+        .values({
+          type,
+          title,
+          body,
+          totalCount: userIds.length,
+          ...(idempotencyKey && { idempotencyKey, requestHash }),
+        })
+        .orIgnore()
+        .returning(['id', 'createdAt'])
+        .execute();
+      const [saved] = result.raw as { id: string; created_at: Date }[];
+      if (!saved) {
+        const existing = await manager.findOneByOrFail(Alarm, {
+          idempotencyKey,
+        });
+        if (existing.requestHash !== requestHash) {
+          throw new ApiException('IDEMPOTENCY_KEY_REUSED');
+        }
+        return existing;
+      }
       await manager.insert(
         AlarmRecipient,
         userIds.map((userId) => ({ alarmId: saved.id, userId })),
       );
-      return saved;
+      return { id: saved.id, createdAt: saved.created_at };
     });
 
     return {
@@ -59,7 +90,8 @@ export class AlarmsService {
       type,
       title,
       body,
-      status: alarm.status,
+      // 재시도에도 처음과 같은 응답을 주기 위해, 지금 상태가 아닌 생성 시점의 상태로 응답
+      status: 'DRAFT',
       createdAt: alarm.createdAt,
       recipients:
         type === 'URGENT'
