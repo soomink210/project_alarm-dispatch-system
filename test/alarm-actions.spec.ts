@@ -54,6 +54,7 @@ describe('발송 시작·취소 API', () => {
     const alarm = await find(id);
     expect(alarm.status).toBe(to);
     expect(alarm.startedAt !== null).toBe(action === 'start');
+    expect(alarm.cancelRequestedAt !== null).toBe(action === 'cancel');
     expect(alarm.finishedAt !== null).toBe(to === 'CANCELED');
   });
 

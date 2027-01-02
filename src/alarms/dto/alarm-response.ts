@@ -4,8 +4,11 @@ import {
   ALARM_STATUSES,
   ALARM_TYPE_DESCRIPTION,
   ALARM_TYPES,
+  FAILURE_CODE_DESCRIPTION,
+  FAILURE_CODES,
   type AlarmStatus,
   type AlarmType,
+  type FailureCode,
 } from '../entities/alarm-status';
 
 class AlarmCounts {
@@ -57,9 +60,27 @@ export class AlarmSummary {
   @ApiProperty({
     type: Date,
     nullable: true,
+    description: '취소를 요청한 시각(UTC). 취소하지 않았으면 null',
+  })
+  cancelRequestedAt!: Date | null;
+
+  @ApiProperty({
+    type: Date,
+    nullable: true,
     description: '완료 또는 취소된 시각(UTC). 끝나지 않았으면 null',
   })
   finishedAt!: Date | null;
+}
+
+export class FailureCount {
+  @ApiProperty({
+    enum: FAILURE_CODES,
+    description: FAILURE_CODE_DESCRIPTION,
+  })
+  code!: FailureCode;
+
+  @ApiProperty({ description: '인원', example: 1000 })
+  count!: number;
 }
 
 export class AlarmDetail extends AlarmSummary {
@@ -68,6 +89,12 @@ export class AlarmDetail extends AlarmSummary {
     example: '추석 이벤트가 시작되었습니다.',
   })
   body!: string;
+
+  @ApiProperty({
+    type: [FailureCount],
+    description: '실패 이유별 인원(많은 순). 실패가 없으면 빈 배열',
+  })
+  failures!: FailureCount[];
 }
 
 export class AlarmPage {

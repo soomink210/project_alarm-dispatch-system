@@ -74,8 +74,8 @@ export const ApiFindAlarm = () =>
     ApiOperation({
       summary: '알림 단건 조회',
       description: `
-- 상태, 발송 건수, 본문 조회
-- 발송 건수는 실제보다 몇 초 늦을 수 있음
+- 상태, 발송 건수, 실패 이유별 인원, 본문 조회
+- 발송 건수는 실제보다 몇 초 늦을 수 있음, 발송 중에는 실패 이유별 인원의 합과 다를 수 있음
 `,
     }),
     ApiSuccess(200, AlarmDetail),

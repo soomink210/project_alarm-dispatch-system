@@ -11,6 +11,7 @@ import type {
   AlarmSummary,
   ChangedAlarm,
   CreatedAlarm,
+  FailureCount,
 } from './dto/alarm-response';
 import type { AlarmStatus } from './entities/alarm-status';
 import type { CreateAlarmDto } from './dto/create-alarm.dto';
@@ -103,7 +104,25 @@ export class AlarmsService {
     const alarm = await this.db.getRepository(Alarm).findOneBy({ id });
     if (!alarm) throw new ApiException('ALARM_NOT_FOUND');
 
-    return { ...summaryOf(alarm), body: alarm.body };
+    // 외부 API의 코드를 그대로 노출하지 않도록 변환, 원래 코드는 원인 확인용으로 DB에 유지
+    const failures = await this.db.query<FailureCount[]>(
+      `
+      SELECT
+        CASE error_code
+          WHEN 'RECIPIENT_BLOCKED' THEN 'RECIPIENT_BLOCKED'
+          WHEN 'UNKNOWN_RECIPIENT' THEN 'RECIPIENT_NOT_FOUND'
+          WHEN 'RESULT_UNCONFIRMED' THEN 'RESULT_UNCONFIRMED'
+          ELSE 'SEND_FAILED'
+        END AS code,
+        count(*)::int AS count
+      FROM alarm_recipients
+      WHERE alarm_id = $1 AND status = 'FAILED'
+      GROUP BY code
+      ORDER BY count DESC, code
+      `,
+      [id],
+    );
+    return { ...summaryOf(alarm), body: alarm.body, failures };
   }
 
   start(id: string): Promise<ChangedAlarm> {
@@ -123,6 +142,7 @@ export class AlarmsService {
         {
           status: () =>
             "CASE status WHEN 'DRAFT' THEN 'CANCELED' ELSE 'CANCELING' END",
+          cancelRequestedAt: () => 'now()',
           finishedAt: () => "CASE status WHEN 'DRAFT' THEN now() END",
           canceledCount: () =>
             "CASE status WHEN 'DRAFT' THEN total_count ELSE canceled_count END",
@@ -179,6 +199,7 @@ function summaryOf(alarm: Alarm): AlarmSummary {
     },
     createdAt: alarm.createdAt,
     startedAt: alarm.startedAt,
+    cancelRequestedAt: alarm.cancelRequestedAt,
     finishedAt: alarm.finishedAt,
   };
 }
