@@ -38,6 +38,7 @@ describe('DB 스키마', () => {
   it.each([
     ['정의되지 않은 상태', 'DONE', 'chk_recipients_status'],
     ['만료 시각이 없는 SENDING', 'SENDING', 'chk_recipients_lock'],
+    ['시작 시각이 없는 UNKNOWN', 'UNKNOWN', 'chk_recipients_unknown'],
   ])('%s는 저장할 수 없다', async (_, status, constraint) => {
     await expect(
       db.query(

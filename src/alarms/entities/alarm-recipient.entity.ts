@@ -22,6 +22,10 @@ import { Alarm } from './alarm.entity';
   'chk_recipients_lock',
   `(status = 'SENDING') = (locked_until IS NOT NULL)`,
 )
+@Check(
+  'chk_recipients_unknown',
+  `(status = 'UNKNOWN') = (unknown_since IS NOT NULL)`,
+)
 @Index('idx_recipients_pending', ['alarmId', 'nextAttemptAt'], {
   where: `status = 'PENDING'`,
 })
@@ -57,6 +61,9 @@ export class AlarmRecipient {
 
   @Column({ name: 'locked_until', type: 'timestamptz', nullable: true })
   lockedUntil!: Date | null;
+
+  @Column({ name: 'unknown_since', type: 'timestamptz', nullable: true })
+  unknownSince!: Date | null;
 
   @Column({ name: 'message_id', type: 'text', nullable: true })
   messageId!: string | null;

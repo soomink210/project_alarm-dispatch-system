@@ -1,5 +1,8 @@
 import type { DataSource } from 'typeorm';
-import type { AlarmStatus } from '../src/alarms/entities/alarm-status';
+import type {
+  AlarmStatus,
+  DuplicateStatus,
+} from '../src/alarms/entities/alarm-status';
 import { AlarmRecipient } from '../src/alarms/entities/alarm-recipient.entity';
 import { Alarm } from '../src/alarms/entities/alarm.entity';
 import { MessageSender } from '../src/dispatch/message-sender';
@@ -65,6 +68,7 @@ describe('MessageSender', () => {
       userId: 'u_1',
       body: '본문',
       attemptCount: 0,
+      duplicateStatus: 'NONE',
     });
 
     const [saved] = await db.query<unknown[]>(
@@ -220,10 +224,14 @@ describe('MessageSender', () => {
   });
 
   describe('발송 결과 저장', () => {
-    async function deliver(result: SendResult, attemptCount = 0) {
+    async function deliver(
+      result: SendResult,
+      attemptCount = 0,
+      duplicateStatus: DuplicateStatus = 'NONE',
+    ) {
       const alarmId = await saveAlarm('본문', ['u_1']);
       const recipients = db.getRepository(AlarmRecipient);
-      await recipients.update({ alarmId }, { attemptCount });
+      await recipients.update({ alarmId }, { attemptCount, duplicateStatus });
       const worker = newWorker();
       send.mockResolvedValue(result);
 
@@ -260,6 +268,20 @@ describe('MessageSender', () => {
         released: true,
       });
       expect(send).toHaveBeenCalledTimes(1);
+      expect(await events()).toEqual([]);
+    });
+
+    it('재발송이 성공하면 바로 확정하지 않고 중복인지 확인하도록 남긴다', async () => {
+      await expect(
+        deliver({ type: 'SENT', messageId: 'm_2' }, 1, 'SUSPECTED'),
+      ).resolves.toMatchObject({
+        status: 'UNKNOWN',
+        attempts: 2,
+        messageId: 'm_2',
+        errorCode: null,
+        sent: true,
+        delay: 5,
+      });
       expect(await events()).toEqual([]);
     });
 
