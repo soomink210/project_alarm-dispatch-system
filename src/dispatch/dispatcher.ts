@@ -5,10 +5,14 @@ import {
   Logger,
   OnApplicationBootstrap,
 } from '@nestjs/common';
+import { AlarmFinisher } from './alarm-finisher';
 import { MessageSender } from './message-sender';
 import { RecipientLoader } from './recipient-loader';
+import { ResultChecker } from './result-checker';
 
 const IDLE_MS = 1000;
+// 집계할 때마다 수신자를 모두 세므로 다른 작업보다 드물게 실행
+const FINISH_INTERVAL_MS = 5000;
 
 @Injectable()
 export class Dispatcher
@@ -21,6 +25,8 @@ export class Dispatcher
   constructor(
     private readonly loader: RecipientLoader,
     private readonly sender: MessageSender,
+    private readonly checker: ResultChecker,
+    private readonly finisher: AlarmFinisher,
   ) {}
 
   onApplicationBootstrap() {
@@ -38,26 +44,31 @@ export class Dispatcher
     const { signal } = this.shutdown;
     this.logger.log('워커 시작');
 
-    // 수신자를 저장하는 동안에도 긴급 알림이 나가도록 따로 반복
+    // 수신자 저장이나 결과 확인이 오래 걸려도 발송이 밀리지 않도록 따로 반복
     await Promise.all([
       this.repeat(() => this.loader.prepareNext(signal)),
       this.repeat(() => this.sender.sendNext(signal)),
+      this.repeat(() => this.checker.recoverStopped()),
+      this.repeat(() => this.checker.checkNext()),
+      this.repeat(() => this.finisher.updateAlarms(), FINISH_INTERVAL_MS),
     ]);
     await this.sender.waitForDeliveries();
   }
 
-  private async repeat(work: () => Promise<boolean>) {
+  private async repeat(work: () => Promise<boolean | void>, idleMs = IDLE_MS) {
     const { signal } = this.shutdown;
 
     while (!signal.aborted) {
       const worked = await this.attempt(work);
       if (worked) continue;
-      await sleep(IDLE_MS, undefined, { signal }).catch(() => undefined);
+      await sleep(idleMs, undefined, { signal }).catch(() => undefined);
     }
   }
 
   // DB가 잠시 끊겨도 워커가 멈추지 않고 다음 반복에서 다시 시도
-  private async attempt(work: () => Promise<boolean>): Promise<boolean> {
+  private async attempt(
+    work: () => Promise<boolean | void>,
+  ): Promise<boolean | void> {
     try {
       return await work();
     } catch (error) {

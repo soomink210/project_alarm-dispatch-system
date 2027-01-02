@@ -108,6 +108,37 @@ describe('모듈 구성', () => {
       await app.close();
     });
 
+    it('멈춘 발송과 결과를 모르는 발송까지 확인한 뒤 알림을 완료한다', async () => {
+      const { app, db } = await startWorker();
+      jest
+        .spyOn(app.get(MessagingClient), 'findSentMessages')
+        .mockResolvedValue([{ messageId: 'm_1', sentAt: new Date() }]);
+      await saveUrgentAlarm(db);
+      const [{ id }] = await db.getRepository(Alarm).find();
+      await db.getRepository(AlarmRecipient).insert([
+        {
+          alarmId: id,
+          userId: 'u_2',
+          status: 'SENDING',
+          lockedBy: '종료된 워커',
+          lockedUntil: new Date(0),
+        },
+        {
+          alarmId: id,
+          userId: 'u_3',
+          status: 'UNKNOWN',
+          unknownSince: new Date(),
+        },
+      ]);
+
+      await app.init();
+      await waitUntil(() =>
+        db.getRepository(Alarm).existsBy({ status: 'COMPLETED', sentCount: 3 }),
+      );
+
+      await app.close();
+    }, 15_000);
+
     it('종료 요청을 받으면 보내던 메시지의 결과를 저장하고 끝낸다', async () => {
       const { app, db, send } = await startWorker();
       let respond = () => {};
