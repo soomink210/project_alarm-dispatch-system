@@ -13,6 +13,7 @@ worker    api와 별도 프로세스로 실행, DB에서 대상을 찾아 발송
 
 - **설계 이유**: [docs/design.md](docs/design.md), 결정마다 문제와 선택, 트레이드오프, 한계 정리
 - **측정 방법과 결과**: [docs/measurements](docs/measurements/README.md), 가설과 실제 측정값, 다시 측정하는 방법 정리
+- **트러블슈팅**: [docs/troubleshooting.md](docs/troubleshooting.md), 발견한 문제의 원인과 해결, 확인 결과 정리
 
 ## 주요 실행 결과
 
@@ -373,6 +374,7 @@ docker compose run --rm test
 |---|---|---|
 | 발송 중 타임아웃 | 발송 내역을 먼저 조회하고, 내역이 있으면 재발송하지 않음 | [result-checker](test/result-checker.spec.ts) |
 | 발송 중 워커의 점유 시간 만료 | 발송 내역부터 조회하고, 내역이 있으면 성공으로 확정 | [result-checker](test/result-checker.spec.ts) |
+| 다른 워커가 조회 중인 수신자의 확인 기한 만료 | 실패로 끝내지 않고 조회 결과에 따라 확정 | [result-checker](test/result-checker.spec.ts) |
 | 여러 워커가 동시에 수신자 선택 | 같은 수신자를 두 워커가 동시에 점유하지 않음 | [message-sender](test/message-sender.spec.ts) |
 | 긴급 알림과 대량 알림이 함께 대기 | 긴급 알림 먼저 발송 | [message-sender](test/message-sender.spec.ts) |
 | 외부 API의 500, 503 응답 | 간격을 늘려 재시도, 10번째 시도도 실패하면 중단 | [message-sender](test/message-sender.spec.ts) |
@@ -392,8 +394,7 @@ docker compose run --rm test
 - **중복 발송**: 워커가 점유 만료 후 복귀하거나 외부 발송 내역이 사라지면 중복 가능, [중복 확인](docs/design.md#재발송과-중복-확인)이 끝난 뒤 발생한 중복은 건수에 포함되지 않음
 - **속도 제한**: 요청이 몰리면 순간적으로 초당 50건을 넘을 수 있고, 429를 받기 전에 이미 차례를 얻은 워커는 예정대로 발송 가능
 - **취소 범위**: 취소 전에 워커가 점유한 수신자에게는 취소 요청 이후에도 발송 가능
-- **확인 기한**: 한 번에 조회한 건 중 하나라도 성공하면 1시간을 넘겨 계속 확인, 모두 실패하면 전체 알림에서 기한이 지난 건을 일괄 처리
-- **결과 오판**: 일괄 처리 시 다른 워커가 조회 중인 건도 포함돼, 뒤늦게 발송 내역이 확인돼도 `RESULT_UNCONFIRMED`로 남을 수 있음
+- **결과 오판**: 1시간 동안 발송 내역을 확인하지 못하면, 실제로 받은 수신자도 `RESULT_UNCONFIRMED`로 남을 수 있음
 
 ### 미구현 기능
 
