@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import type { Env } from '../config/env';
+import type { WorkerEnv } from '../config/env';
 
 @Injectable()
 export class RateLimiter {
@@ -10,7 +10,7 @@ export class RateLimiter {
 
   constructor(
     private readonly db: DataSource,
-    config: ConfigService<Env, true>,
+    config: ConfigService<WorkerEnv, true>,
   ) {
     this.perSecond = config.get('MESSAGES_PER_SECOND', { infer: true });
   }

@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { validateEnv } from './config/env';
+import { WorkerEnv, validateEnv } from './config/env';
 import { DatabaseModule } from './database/database.module';
 import { AlarmFinisher } from './dispatch/alarm-finisher';
 import { Dispatcher } from './dispatch/dispatcher';
@@ -12,7 +12,10 @@ import { MessagingClient } from './messaging/messaging-client';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: (raw) => validateEnv(WorkerEnv, raw),
+    }),
     DatabaseModule,
   ],
   providers: [

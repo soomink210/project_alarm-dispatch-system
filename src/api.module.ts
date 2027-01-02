@@ -5,13 +5,16 @@ import { AlarmsModule } from './alarms/alarms.module';
 import { ErrorFilter } from './common/error.filter';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { validationPipe } from './common/validation.pipe';
-import { validateEnv } from './config/env';
+import { ApiEnv, validateEnv } from './config/env';
 import { DatabaseModule } from './database/database.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: (raw) => validateEnv(ApiEnv, raw),
+    }),
     DatabaseModule,
     AlarmsModule,
   ],

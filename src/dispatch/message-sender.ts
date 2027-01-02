@@ -4,14 +4,18 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { AlarmRecipient } from '../alarms/entities/alarm-recipient.entity';
-import { type Message, MessagingClient } from '../messaging/messaging-client';
+import {
+  type Message,
+  MessagingClient,
+  TIMEOUT_MS,
+} from '../messaging/messaging-client';
 import type { SendResult } from '../messaging/send-result';
 import { RateLimiter } from './rate-limiter';
 
-// HTTP 타임아웃(10초)보다 길어야 응답을 기다리는 건을 다른 워커가 가져가지 않음
+// HTTP 타임아웃보다 길어야 응답을 기다리는 건을 다른 워커가 가져가지 않음
 const LEASE_SECONDS = 30;
-// 점유가 끝나기 전에 응답까지 받도록, 점유 시간에서 HTTP 타임아웃을 뺀 값
-const SEND_WITHIN_MS = 20_000;
+// 점유가 끝나기 전에 응답까지 받을 수 있는 시간
+const SEND_WITHIN_MS = LEASE_SECONDS * 1000 - TIMEOUT_MS;
 export const MAX_ATTEMPTS = 10;
 const MAX_RETRY_SECONDS = 60;
 const RECONNECT_SECONDS = 1;
@@ -102,7 +106,7 @@ export class MessageSender {
     if (Date.now() - recipient.claimedAt >= SEND_WITHIN_MS) {
       const { alarmId, userId } = recipient;
       this.logger.warn(
-        `발송 안 함, 점유한 뒤 20초가 지남 (알림 ${alarmId}, 수신자 ${userId})`,
+        `발송 안 함, 점유한 뒤 ${SEND_WITHIN_MS / 1000}초가 지남 (알림 ${alarmId}, 수신자 ${userId})`,
       );
       return;
     }
