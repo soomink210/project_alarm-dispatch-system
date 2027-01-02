@@ -11,6 +11,8 @@ worker    api와 별도 프로세스로 실행, DB에서 대상을 찾아 발송
 외부 API  사용자 목록 조회와 메시지 발송, mock 서버 사용
 ```
 
+## 상세 문서
+
 - **설계 이유**: [docs/design.md](docs/design.md), 결정마다 문제와 선택, 트레이드오프, 한계 정리
 - **측정 방법과 결과**: [docs/measurements](docs/measurements/README.md), 가설과 실제 측정값, 다시 측정하는 방법 정리
 - **트러블슈팅**: [docs/troubleshooting.md](docs/troubleshooting.md), 발견한 문제의 원인과 해결, 확인 결과 정리
