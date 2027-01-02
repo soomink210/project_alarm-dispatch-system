@@ -46,7 +46,9 @@ console.log('정상 응답 시간(ms)', {
 await new Promise((resolve) => setTimeout(resolve, 5000));
 const summary = {};
 for (const [status, group] of Map.groupBy(results, (r) => r.status)) {
-  const sent = await Promise.all(group.slice(0, 200).map(wasSent));
+  // 성공 응답은 일부만 조회, 나머지는 실제 발송 여부를 모두 확인
+  const targets = status === 202 ? group.slice(0, 200) : group;
+  const sent = await Promise.all(targets.map(wasSent));
   summary[status] = {
     건수: group.length,
     조회: sent.length,
