@@ -64,13 +64,14 @@ describe('RateLimiter', () => {
   it('DB가 잠시 막혔다 풀려도 대기하던 요청이 몰리지 않는다', async () => {
     await setNextSlot(-3600);
     let turns: Promise<void>[] = [];
+    let releasedAt = 0;
     await db.transaction(async (manager) => {
-      await manager.query('SELECT 1 FROM rate_limits FOR UPDATE');
+      // 실제로는 다른 워커의 UPDATE를 기다리므로 같은 방식으로 막음
+      await manager.query('UPDATE rate_limits SET next_slot_at = next_slot_at');
       turns = Array.from({ length: 8 }, () => newWorker().waitForTurn(signal));
       await sleep(500);
+      releasedAt = Date.now();
     });
-
-    const releasedAt = Date.now();
     await Promise.all(turns);
 
     // 8건이면 간격은 7번
@@ -79,9 +80,9 @@ describe('RateLimiter', () => {
 
   it('한 워커가 멈추면 다른 워커의 차례도 미뤄진다', async () => {
     await setNextSlot(0);
+    const startedAt = Date.now();
     await newWorker().pause(0.5);
 
-    const startedAt = Date.now();
     await newWorker().waitForTurn(signal);
 
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(450);
