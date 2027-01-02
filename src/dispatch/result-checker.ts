@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, FindOptionsWhere, Raw } from 'typeorm';
 import { AlarmRecipient } from '../alarms/entities/alarm-recipient.entity';
 import { MessagingClient } from '../messaging/messaging-client';
 import type { SentMessage } from '../messaging/sent-message-list';
@@ -67,7 +67,8 @@ export class ResultChecker {
     // 일부라도 조회되면 외부 API가 동작하는 것이므로 계속 확인
     if (errors.length < recipients.length) return true;
 
-    await this.giveUp();
+    // 다른 워커가 조회 중인 건은 다음 조회 시각이 미뤄져 있어 제외됨
+    await this.giveUp({ nextAttemptAt: Raw((column) => `${column} <= now()`) });
     return false;
   }
 
@@ -183,6 +184,8 @@ export class ResultChecker {
   }
 
   private async checkLater(recipient: UnknownRecipient): Promise<void> {
+    if (await this.giveUp(stillUnknown(recipient))) return;
+
     // 기다린 시간만큼 더 기다리면 횟수를 저장하지 않아도 간격이 두 배씩 늘어남
     await this.db.manager.update(AlarmRecipient, stillUnknown(recipient), {
       nextAttemptAt: () =>
@@ -190,20 +193,28 @@ export class ResultChecker {
     });
   }
 
-  private async giveUp(): Promise<void> {
-    const [, count] = await this.db.query<[unknown[], number]>(
-      `
-      UPDATE alarm_recipients
-      SET status = CASE WHEN message_id IS NULL THEN 'FAILED' ELSE 'SENT' END,
-        error_code =
-          CASE WHEN message_id IS NULL THEN 'RESULT_UNCONFIRMED' END,
-        unknown_since = NULL
-      WHERE status = 'UNKNOWN' AND unknown_since <= now() - interval '1 hour'
-      `,
+  // 대상 중 확인 기한이 지난 건만 종료
+  private async giveUp(
+    target: FindOptionsWhere<AlarmRecipient>,
+  ): Promise<boolean> {
+    const { affected } = await this.db.manager.update(
+      AlarmRecipient,
+      {
+        ...target,
+        status: 'UNKNOWN',
+        unknownSince: Raw((column) => `${column} <= now() - interval '1 hour'`),
+      },
+      {
+        status: () =>
+          `CASE WHEN message_id IS NULL THEN 'FAILED' ELSE 'SENT' END`,
+        errorCode: () =>
+          `CASE WHEN message_id IS NULL THEN 'RESULT_UNCONFIRMED' END`,
+        unknownSince: null,
+      },
     );
-    if (count > 0) {
-      this.logger.error(`1시간 동안 확인하지 못한 ${count}건, 확인 종료`);
-    }
+    if (!affected) return false;
+    this.logger.error(`1시간 동안 확인하지 못한 ${affected}건, 확인 종료`);
+    return true;
   }
 }
 
