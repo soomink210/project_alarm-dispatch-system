@@ -1,0 +1,17 @@
+# 발송량 측정용 설정, 워커의 요청이 relay를 거쳐 mock 서버로 전달됨
+services:
+  relay:
+    image: node:24-alpine
+    command: ['node', '/measurements/measure-throughput.mjs']
+    volumes:
+      - ./docs/measurements:/measurements:ro
+    depends_on:
+      mock:
+        condition: service_healthy
+
+  worker:
+    environment:
+      MESSAGING_API_URL: http://relay:4000
+    depends_on:
+      relay:
+        condition: service_started
