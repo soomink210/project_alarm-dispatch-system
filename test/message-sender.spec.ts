@@ -23,6 +23,8 @@ describe('MessageSender', () => {
 
   afterAll(() => db.destroy());
 
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(async () => {
     await db.query('TRUNCATE alarms CASCADE');
     send.mockReset();
@@ -69,6 +71,7 @@ describe('MessageSender', () => {
       body: '본문',
       attemptCount: 0,
       duplicateStatus: 'NONE',
+      claimedAt: expect.any(Number) as number,
     });
 
     const [saved] = await db.query<unknown[]>(
@@ -348,6 +351,43 @@ describe('MessageSender', () => {
         deliver({ type: 'NOT_CONNECTED', errorCode: 'ECONNREFUSED' }, 9),
       ).resolves.toMatchObject({ status: 'PENDING', attempts: 9, delay: 1 });
       expect(pause).not.toHaveBeenCalled();
+    });
+
+    it('점유한 뒤 20초가 지났으면 발송하지 않는다', async () => {
+      const alarmId = await saveAlarm('본문', ['u_1']);
+      const worker = newWorker();
+      const recipient = (await worker.claim())!;
+      send.mockResolvedValue({ type: 'SENT', messageId: 'm_1' });
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 20_000);
+
+      await worker.deliver(recipient);
+
+      expect(send).not.toHaveBeenCalled();
+      expect(await recipientOf(alarmId)).toMatchObject({
+        status: 'SENDING',
+        released: false,
+      });
+    });
+
+    it('같은 워커가 다시 점유했으면 이전 요청의 결과는 저장하지 않는다', async () => {
+      const alarmId = await saveAlarm('본문', ['u_1']);
+      const worker = newWorker();
+      const recipient = (await worker.claim())!;
+      // 점유가 만료돼 재발송 대상이 되면 시도 횟수가 늘어남
+      await db.query(
+        `UPDATE alarm_recipients
+        SET status = 'PENDING', attempt_count = attempt_count + 1,
+          locked_by = NULL, locked_until = NULL`,
+      );
+      await worker.claim();
+      send.mockResolvedValue({ type: 'SENT', messageId: 'm_1' });
+
+      await worker.deliver(recipient);
+
+      expect(await recipientOf(alarmId)).toMatchObject({
+        status: 'SENDING',
+        released: false,
+      });
     });
 
     it('다른 워커가 이어받은 뒤 늦게 온 결과는 저장하지 않는다', async () => {
