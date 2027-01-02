@@ -250,20 +250,42 @@ describe('ResultChecker', () => {
       expect(await events()).toEqual([]);
     });
 
-    it('1시간 동안 확인하지 못한 건은 아직 조회할 차례가 아니어도 모두 끝낸다', async () => {
-      await saveRecipients(['u_1'], { unknownSince: secondsAgo(3601) });
-      await saveRecipients(['u_2'], {
-        unknownSince: secondsAgo(3601),
-        nextAttemptAt: secondsAgo(-60),
-      });
-      await saveRecipients(['u_3'], { unknownSince: secondsAgo(3500) });
+    it('조회가 모두 실패하면 1시간이 지난 건은 순서를 기다리지 않고 끝낸다', async () => {
+      const userIds = Array.from({ length: 11 }, (_, i) => `u_${i}`);
+      await saveRecipients(userIds, { unknownSince: secondsAgo(3601) });
+      await saveRecipients(['recent'], { unknownSince: secondsAgo(3500) });
 
       await newChecker().checkNext();
 
-      const failed = { status: 'FAILED', errorCode: 'RESULT_UNCONFIRMED' };
-      expect(await recipient('u_1')).toMatchObject(failed);
-      expect(await recipient('u_2')).toMatchObject(failed);
-      expect(await recipient('u_3')).toMatchObject({ status: 'UNKNOWN' });
+      expect(findSentMessages).toHaveBeenCalledTimes(10);
+      const failed = await db.getRepository(AlarmRecipient).countBy({
+        status: 'FAILED',
+        errorCode: 'RESULT_UNCONFIRMED',
+      });
+      expect(failed).toBe(11);
+      expect(await recipient('recent')).toMatchObject({ status: 'UNKNOWN' });
+    });
+
+    it('다른 워커가 조회 중인 건은 1시간이 지났어도 끝내지 않는다', async () => {
+      const expired = { unknownSince: secondsAgo(3601) };
+      await saveRecipients(['u_1'], expired);
+      findSentMessages.mockImplementationOnce(async () => {
+        // u_1을 조회하는 동안 다른 워커의 조회가 모두 실패
+        await saveRecipients(['u_2'], expired);
+        await newChecker().checkNext();
+        return [{ messageId: 'm_1', sentAt }];
+      });
+
+      await newChecker().checkNext();
+
+      expect(await recipient('u_1')).toMatchObject({
+        status: 'SENT',
+        messageId: 'm_1',
+      });
+      expect(await recipient('u_2')).toMatchObject({
+        status: 'FAILED',
+        errorCode: 'RESULT_UNCONFIRMED',
+      });
     });
 
     it('모두 실패하면 바로 이어서 조회하지 않고 잠시 쉰다', async () => {
@@ -272,15 +294,17 @@ describe('ResultChecker', () => {
       await expect(newChecker().checkNext()).resolves.toBe(false);
     });
 
-    it('1시간이 지났어도 조회되는 건이 있으면 포기하지 않는다', async () => {
-      await saveRecipients(['u_1', 'u_2'], { unknownSince: secondsAgo(7200) });
+    it('함께 조회한 건이 확인돼도 1시간이 지난 조회 실패 건은 끝낸다', async () => {
+      await saveRecipients(['u_1', 'u_2'], { unknownSince: secondsAgo(3601) });
       findSentMessages.mockResolvedValueOnce([{ messageId: 'm_1', sentAt }]);
 
       await expect(newChecker().checkNext()).resolves.toBe(true);
 
       const recipients = db.getRepository(AlarmRecipient);
       expect(await recipients.countBy({ status: 'SENT' })).toBe(1);
-      expect(await recipients.countBy({ status: 'UNKNOWN' })).toBe(1);
+      expect(
+        await recipients.countBy({ errorCode: 'RESULT_UNCONFIRMED' }),
+      ).toBe(1);
     });
   });
 
