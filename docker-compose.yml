@@ -3,6 +3,7 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql://alarm:alarm@postgres:5432/alarm
     MESSAGING_API_URL: http://mock:4000
+    MESSAGES_PER_SECOND: ${MESSAGES_PER_SECOND:-48}
 
 services:
   postgres:

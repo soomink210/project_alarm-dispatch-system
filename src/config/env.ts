@@ -20,6 +20,11 @@ export class Env {
     message: 'MESSAGING_API_URL은 http:// 또는 https:// 로 시작해야 합니다.',
   })
   MESSAGING_API_URL!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  MESSAGES_PER_SECOND: number = 48;
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {
