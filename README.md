@@ -369,7 +369,7 @@ curl 'http://localhost:3000/alarms?status=COMPLETED&limit=1'
 docker compose run --rm test
 ```
 
-- 동시성 검증을 위해 실제 PostgreSQL을 사용하고 테스트용 DB를 따로 생성
+- 동시성 검증을 위해 실제 PostgreSQL을 사용하고 테스트용 DB를 따로 생성, `DATABASE_URL`에 설정된 DB는 사용하지 않음
 - 시작과 취소, 멱등키 테스트는 요청이 반드시 겹치도록 DB 잠금으로 모두 대기시킨 뒤 동시에 처리
 
 ### 주요 검증 항목
